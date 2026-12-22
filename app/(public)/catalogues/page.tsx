@@ -18,12 +18,25 @@ import {
 import { useMutation, useQuery } from "convex/react";
 import { Input } from "@/components/ui/input";
 import { convexApi, type ConvexCatalogue, type ConvexCategory } from "@/lib/convex-api";
+import { useEquipora } from "@/lib/store";
 import type { Catalogue } from "@/lib/types";
 
 export default function CataloguesPage() {
   const router = useRouter();
-  const cataloguesRaw = useQuery(convexApi.catalogues.listCatalogues, {});
-  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const { currentBuyer } = useEquipora();
+  const publicRegions = useQuery(convexApi.auth.listPublicActiveRegions, {});
+  const buyerRegionName = currentBuyer?.regionName?.trim().toLowerCase() ?? "";
+  const buyerRegion = buyerRegionName
+    ? (publicRegions ?? []).find((r) => r.name.trim().toLowerCase() === buyerRegionName)
+    : undefined;
+  const cataloguesRaw = useQuery(
+    convexApi.catalogues.listCatalogues,
+    buyerRegion ? { regionId: buyerRegion._id } : {}
+  );
+  const categoriesRaw = useQuery(
+    convexApi.categories.listPublicCategories,
+    buyerRegion ? { regionId: buyerRegion._id } : {}
+  );
   const incrementDownload = useMutation(
     convexApi.catalogues.incrementCatalogueDownload
   );
@@ -83,9 +96,13 @@ export default function CataloguesPage() {
     [categories]
   );
 
+  const regionQuery = buyerRegion
+    ? `?region=${encodeURIComponent(buyerRegion._id)}`
+    : "";
+
   const handleDownload = (doc: Catalogue) => {
     void incrementDownload({ catalogueId: doc.id });
-    const pdfUrl = `/api/catalogues/${encodeURIComponent(doc.id)}/pdf`;
+    const pdfUrl = `/api/catalogues/${encodeURIComponent(doc.id)}/pdf${regionQuery}`;
     const link = document.createElement("a");
     link.href = pdfUrl;
     link.download = doc.fileName || "Equipora-Catalogue.pdf";
@@ -93,7 +110,9 @@ export default function CataloguesPage() {
     link.click();
     link.remove();
     toast.success(`Generating live PDF for ${doc.title}`, {
-      description: "Includes all latest published products automatically.",
+      description: buyerRegion
+        ? `Includes only ${buyerRegion.name} branch products.`
+        : "Includes all latest published products automatically.",
     });
   };
 
@@ -117,7 +136,14 @@ export default function CataloguesPage() {
             included automatically in the downloaded catalogue.
           </p>
         </div>
-        <a href="/api/catalogues/master/pdf" download="Equipora-Master-Catalogue.pdf">
+        <a
+          href={`/api/catalogues/master/pdf${regionQuery}`}
+          download={
+            buyerRegion
+              ? `Equipora-Master-Catalogue-${buyerRegion.name}.pdf`
+              : "Equipora-Master-Catalogue.pdf"
+          }
+        >
           <Button className="h-9">
             <Download className="size-4" />
             Generate Live Master PDF

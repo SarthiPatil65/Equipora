@@ -633,19 +633,13 @@ export function BranchCategoriesTab({
   return (
     <div className="space-y-4">
       <Card className="border border-border bg-muted/20 p-3.5 shadow-xs ring-0">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Lock className="size-3.5 text-primary" />
-            <span>
-              Categories created here stay inside{" "}
-              <strong className="text-foreground">{branchName}</strong> only.
-              Global categories cannot be edited or deleted by branches.
-            </span>
-          </div>
-          <Button size="sm" className="h-8 text-xs" onClick={openCreate}>
-            <Plus className="size-3.5" />
-            Add {branchName} Category
-          </Button>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Lock className="size-3.5 text-primary" />
+          <span>
+            Categories are <strong className="text-foreground">read-only</strong>{" "}
+            for branches. Only the Super Admin can add, edit, hide, or delete
+            categories.
+          </span>
         </div>
       </Card>
 
@@ -841,8 +835,7 @@ export function BranchCataloguesTab({
 
   const list = catalogues ?? [];
 
-  const canManage = (c: ConvexCatalogue) =>
-    isSuperAdmin || (Boolean(c.regionId) && c.regionId === regionId);
+  const canManage = (_c: ConvexCatalogue) => isSuperAdmin;
 
   const openCreate = () => {
     setEditing(null);
@@ -938,15 +931,27 @@ export function BranchCataloguesTab({
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Lock className="size-3.5 text-primary" />
             <span>
-              Catalogues uploaded here are scoped strictly to{" "}
-              <strong className="text-foreground">{branchName}</strong>. Global
-              PDF catalogues stay read-only.
+              {isSuperAdmin ? (
+                <>
+                  Catalogues uploaded here are scoped strictly to{" "}
+                  <strong className="text-foreground">{branchName}</strong>.
+                  Global PDF catalogues stay read-only.
+                </>
+              ) : (
+                <>
+                  Catalogues are managed exclusively by{" "}
+                  <strong className="text-foreground">Super Admin</strong>. View
+                  and download PDF catalogues here.
+                </>
+              )}
             </span>
           </div>
-          <Button size="sm" className="h-8 text-xs" onClick={openCreate}>
-            <Plus className="size-3.5" />
-            Add {branchName} Catalogue
-          </Button>
+          {isSuperAdmin && (
+            <Button size="sm" className="h-8 text-xs" onClick={openCreate}>
+              <Plus className="size-3.5" />
+              Add {branchName} Catalogue
+            </Button>
+          )}
         </div>
       </Card>
 
@@ -989,7 +994,7 @@ export function BranchCataloguesTab({
                     </span>
                     <div className="flex items-center gap-1">
                       <a
-                        href={cat.downloadUrl}
+                        href={`/api/catalogues/${encodeURIComponent(cat._id)}/pdf?inline=1${regionId ? `&region=${encodeURIComponent(regionId)}` : ""}`}
                         target="_blank"
                         rel="noreferrer"
                         onClick={() =>

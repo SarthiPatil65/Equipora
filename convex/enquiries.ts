@@ -558,3 +558,55 @@ export const listBuyerEnquiries = query({
     }));
   },
 });
+
+/**
+ * Allows a buyer to delete one of their own enquiries by matching email.
+ * Atomically decrements the branch's O(1) status counter.
+ */
+export const deleteBuyerEnquiry = mutation({
+  args: {
+    enquiryId: v.id("enquiries"),
+    email: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const normalizedEmail = args.email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      throw new ConvexError("Email is required to delete an enquiry.");
+    }
+
+    const enquiry = await ctx.db.get("enquiries", args.enquiryId);
+    if (!enquiry) {
+      throw new ConvexError("Enquiry not found.");
+    }
+
+    if (enquiry.email.trim().toLowerCase() !== normalizedEmail) {
+      throw new ConvexError("FORBIDDEN: You can only delete your own enquiries.");
+    }
+
+    if (enquiry.regionId) {
+      const region = await ctx.db.get("regions", enquiry.regionId);
+      if (region) {
+        await ctx.db.patch(
+          "regions",
+          region._id,
+          bumpRegionCounter(region, enquiry.status, -1)
+        );
+      }
+    }
+
+    await ctx.db.delete("enquiries", args.enquiryId);
+
+    await writeAuditLog(ctx, {
+      action: "enquiry.deleted_by_buyer",
+      resourceType: "enquiry",
+      resourceId: args.enquiryId,
+      regionId: enquiry.regionId,
+      metadata: {
+        referenceCode: enquiry.referenceCode,
+        organisation: enquiry.organisation,
+      },
+    });
+
+    return { ok: true };
+  },
+});

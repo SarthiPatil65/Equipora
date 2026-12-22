@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import {
   assertRegionOwnership,
   requireSession,
+  requireSuperAdmin,
   resolveAuthorizedRegionId,
   writeAuditLog,
 } from "./lib/authz";
@@ -36,9 +37,13 @@ export const listAllCategories = query({
     const filtered =
       user.role === "super_admin" && !scopedRegionId
         ? categories
-        : categories.filter(
-            (c) => !c.regionId || c.regionId === scopedRegionId
-          );
+        : categories.filter((c) => {
+            const inScope = !c.regionId || c.regionId === scopedRegionId;
+            if (!inScope) return false;
+            // Hide disabled categories from Regional Managers
+            if (user.role !== "super_admin" && !c.visible) return false;
+            return true;
+          });
 
     return filtered.sort((a, b) => a.displayOrder - b.displayOrder);
   },
@@ -57,11 +62,8 @@ export const createCategory = mutation({
     regionId: v.optional(v.id("regions")),
   },
   handler: async (ctx, args) => {
-    const { user } = await requireSession(ctx, args.sessionToken);
-    const targetRegionId =
-      user.role === "super_admin"
-        ? args.regionId
-        : resolveAuthorizedRegionId(user, args.regionId);
+    const { user } = await requireSuperAdmin(ctx, args.sessionToken);
+    const targetRegionId = args.regionId;
 
     const slug = args.slug.trim().toLowerCase();
     const sameSlug = await ctx.db

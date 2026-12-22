@@ -61,6 +61,7 @@ export async function GET(
     const { id } = await context.params;
     const url = new URL(request.url);
     const isInline = url.searchParams.get("inline") === "1";
+    const regionId = url.searchParams.get("region") || undefined;
 
     const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
     if (!convexUrl) {
@@ -71,15 +72,29 @@ export async function GET(
     }
 
     const client = new ConvexHttpClient(convexUrl);
-    const [cataloguesRaw, categoriesRaw, productsRaw] = await Promise.all([
-      client.query(convexApi.catalogues.listCatalogues, {}),
-      client.query(convexApi.categories.listPublicCategories, {}),
-      client.query(convexApi.products.listPublishedProducts, {}),
-    ]);
+    const [cataloguesRaw, categoriesRaw, productsRaw, regionsRaw] =
+      await Promise.all([
+        client.query(convexApi.catalogues.listCatalogues, regionId ? { regionId } : {}),
+        client.query(convexApi.categories.listPublicCategories, regionId ? { regionId } : {}),
+        client.query(
+          convexApi.products.listPublishedProducts,
+          regionId
+            ? { regionId } // Branch-scoped: ONLY products posted/stocked in this branch
+            : { includeAllMaster: true } // Global Master: all published master products
+        ),
+        regionId
+          ? client.query(convexApi.auth.listPublicActiveRegions, {})
+          : Promise.resolve([]),
+      ]);
 
     const catalogues = (cataloguesRaw ?? []) as ConvexCatalogue[];
     const categories = (categoriesRaw ?? []) as ConvexCategory[];
     const products = (productsRaw ?? []) as ConvexProduct[];
+    const branchName = regionId
+      ? (regionsRaw as Array<{ _id: string; name: string }>).find(
+          (r) => r._id === regionId
+        )?.name
+      : undefined;
 
     const catalogue =
       id === "master"
@@ -93,23 +108,32 @@ export async function GET(
       );
     }
 
-    const scopedCategories = catalogue?.categoryId
-      ? categories.filter((c) => c._id === catalogue.categoryId)
-      : categories;
+    const scopedCategories = (
+      catalogue?.categoryId
+        ? categories.filter((c) => c._id === catalogue.categoryId)
+        : categories
+    ).filter((c) => products.some((p) => p.categoryId === c._id));
 
     const scopedCategoryIds = new Set(scopedCategories.map((c) => c._id));
     const scopedProducts = catalogue?.categoryId
       ? products.filter((p) => p.categoryId === catalogue.categoryId)
       : products.filter((p) => scopedCategoryIds.has(p.categoryId));
 
-    const title = catalogue?.title ?? "Equipora Master Product Catalogue";
+    const baseTitle = catalogue?.title ?? "Equipora Master Product Catalogue";
+    const title = branchName ? `${baseTitle} (${branchName})` : baseTitle;
     const description =
       catalogue?.description ??
       "Auto-generated institutional B2B medical equipment catalogue reflecting all live published products and technical specifications.";
-    const divisionLabel = catalogue?.categoryLabel ?? "All Divisions";
+    const divisionLabel = branchName
+      ? `${catalogue?.categoryLabel ?? "All Divisions"} - ${branchName} Branch`
+      : (catalogue?.categoryLabel ?? "All Divisions");
     const versionLabel = catalogue ? `${catalogue.version} | ${catalogue.year}` : `Live | ${new Date().getFullYear()}`;
+    const rawFileName =
+      catalogue?.fileName || "Equipora-Master-Catalogue.pdf";
     const fileName = pdfSafe(
-      catalogue?.fileName || "Equipora-Master-Catalogue.pdf"
+      branchName
+        ? rawFileName.replace(/\.pdf$/i, `-${branchName}.pdf`)
+        : rawFileName
     ).replace(/[^a-zA-Z0-9._-]/g, "_");
 
     // Build PDF document

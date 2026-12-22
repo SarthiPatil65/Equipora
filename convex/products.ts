@@ -20,6 +20,11 @@ export const listPublishedProducts = query({
     includeAllMaster: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    const categories = await ctx.db.query("categories").take(300);
+    const visibleCategoryIds = new Set(
+      categories.filter((c) => c.visible).map((c) => c._id)
+    );
+
     const products = args.categoryId
       ? await ctx.db
           .query("products")
@@ -34,6 +39,7 @@ export const listPublishedProducts = query({
       return products
         .filter((p) => {
           if (p.status !== "published") return false;
+          if (!visibleCategoryIds.has(p.categoryId)) return false;
           if (!p.regionId) return true;
           return Boolean(args.regionId && p.regionId === args.regionId);
         })
@@ -55,6 +61,7 @@ export const listPublishedProducts = query({
     return products
       .filter((p) => {
         if (p.status !== "published") return false;
+        if (!visibleCategoryIds.has(p.categoryId)) return false;
         if (!postedProductIds.has(p._id)) return false;
         if (!p.regionId) return true;
         return Boolean(args.regionId && p.regionId === args.regionId);
@@ -76,6 +83,8 @@ export const getProductBySlug = query({
 
     const published = matches.filter((p) => p.status === "published");
     for (const candidate of published) {
+      const cat = await ctx.db.get("categories", candidate.categoryId);
+      if (!cat || !cat.visible) continue;
       const inv = args.regionId
         ? await ctx.db
             .query("branchInventory")
@@ -106,12 +115,24 @@ export const listAllProducts = query({
     const scopedRegionId = resolveAuthorizedRegionId(user, args.regionId);
     const products = await ctx.db.query("products").take(500);
 
-    const filtered =
-      user.role === "super_admin" && !scopedRegionId
-        ? products
-        : products.filter(
-            (p) => !p.regionId || p.regionId === scopedRegionId
-          );
+    if (user.role === "super_admin" && !scopedRegionId) {
+      return products.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    // For Regional Managers (or branch-scoped views), hide products inside hidden categories
+    const categories = await ctx.db.query("categories").take(300);
+    const visibleCategoryIds = new Set(
+      categories.filter((c) => c.visible).map((c) => c._id)
+    );
+
+    const filtered = products.filter((p) => {
+      const inScope = !p.regionId || p.regionId === scopedRegionId;
+      if (!inScope) return false;
+      if (user.role !== "super_admin" && !visibleCategoryIds.has(p.categoryId)) {
+        return false;
+      }
+      return true;
+    });
 
     return filtered.sort((a, b) => b.updatedAt - a.updatedAt);
   },

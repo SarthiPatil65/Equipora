@@ -40,7 +40,7 @@ function LiveCataloguePrintInner() {
   );
   const convexProductsRaw = useQuery(
     convexApi.products.listPublishedProducts,
-    {}
+    { includeAllMaster: true }
   );
 
   const { categories, products } = useMemo(() => {

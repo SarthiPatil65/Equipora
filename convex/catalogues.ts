@@ -1,8 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import {
-  assertRegionOwnership,
   requireSession,
+  requireSuperAdmin,
   resolveAuthorizedRegionId,
   writeAuditLog,
 } from "./lib/authz";
@@ -58,18 +58,8 @@ export const createCatalogue = mutation({
     regionId: v.optional(v.id("regions")),
   },
   handler: async (ctx, args) => {
-    const { user } = await requireSession(ctx, args.sessionToken);
-    const targetRegionId =
-      user.role === "super_admin"
-        ? args.regionId
-        : resolveAuthorizedRegionId(user, args.regionId);
-
-    if (args.categoryId) {
-      const cat = await ctx.db.get("categories", args.categoryId);
-      if (cat?.regionId && user.role !== "super_admin") {
-        assertRegionOwnership(user, cat.regionId);
-      }
-    }
+    const { user } = await requireSuperAdmin(ctx, args.sessionToken);
+    const targetRegionId = args.regionId;
 
     const id = await ctx.db.insert("catalogues", {
       title: args.title.trim(),
@@ -120,12 +110,9 @@ export const updateCatalogue = mutation({
     downloadUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { user } = await requireSession(ctx, args.sessionToken);
+    const { user } = await requireSuperAdmin(ctx, args.sessionToken);
     const existing = await ctx.db.get("catalogues", args.catalogueId);
     if (!existing) throw new ConvexError("Catalogue not found.");
-
-    // Regional Managers can ONLY edit catalogues belonging to their own region.
-    assertRegionOwnership(user, existing.regionId);
 
     await ctx.db.patch("catalogues", args.catalogueId, {
       title: args.title.trim(),
@@ -171,11 +158,9 @@ export const deleteCatalogue = mutation({
     catalogueId: v.id("catalogues"),
   },
   handler: async (ctx, args) => {
-    const { user } = await requireSession(ctx, args.sessionToken);
+    const { user } = await requireSuperAdmin(ctx, args.sessionToken);
     const existing = await ctx.db.get("catalogues", args.catalogueId);
     if (!existing) throw new ConvexError("Catalogue not found.");
-
-    assertRegionOwnership(user, existing.regionId);
 
     if (existing.storageId) {
       await ctx.storage.delete(existing.storageId);

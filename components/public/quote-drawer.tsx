@@ -18,6 +18,12 @@ export function QuoteDrawer() {
     .map((i) => `${i.sku} — ${i.name} (Qty: ${i.quantity}x MOQ)`)
     .join(", ");
 
+  const totalQty = items.reduce((sum, i) => sum + i.quantity, 0);
+  const volumeText =
+    items.length === 1
+      ? `${items[0].quantity}x MOQ`
+      : `${totalQty}x MOQ (${items.length} items)`;
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
@@ -136,7 +142,7 @@ export function QuoteDrawer() {
         {items.length > 0 && (
           <div className="space-y-2.5 border-t border-border bg-muted/30 p-5">
             <Link
-              href={`/contact?product=${encodeURIComponent(summaryText)}`}
+              href={`/contact?product=${encodeURIComponent(summaryText)}&volume=${encodeURIComponent(volumeText)}`}
               onClick={() => setDrawerOpen(false)}
               className="block"
             >

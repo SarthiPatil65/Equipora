@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   CheckCircle2,
   Clock,
@@ -12,7 +12,10 @@ import {
   MapPin,
   MessageSquareText,
   Plus,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { EnquiryStatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,8 +44,31 @@ export default function MyEnquiriesPage() {
     convexApi.enquiries.listBuyerEnquiries,
     buyerEmail ? { email: buyerEmail } : "skip"
   );
+  const deleteBuyerEnquiry = useMutation(
+    convexApi.enquiries.deleteBuyerEnquiry
+  );
 
   const [filter, setFilter] = useState<"all" | EnquiryStatus>("all");
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    referenceCode: string;
+  } | null>(null);
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || !buyerEmail) return;
+    try {
+      await deleteBuyerEnquiry({
+        enquiryId: deleteTarget.id,
+        email: buyerEmail,
+      });
+      toast.success(`Deleted enquiry ${deleteTarget.referenceCode}`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete enquiry."
+      );
+    }
+  };
 
   const enquiries = useMemo(() => rows ?? [], [rows]);
 
@@ -288,22 +314,39 @@ export default function MyEnquiriesPage() {
                       {enq.status === "closed" &&
                         "Completed — thank you for choosing Equipora."}
                     </span>
-                    {enq.quotePdfUrl ? (
-                      <a
-                        href={enq.quotePdfUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                    <div className="flex flex-wrap items-center gap-2">
+                      {enq.quotePdfUrl ? (
+                        <a
+                          href={enq.quotePdfUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Button size="sm" variant="outline" className="h-8 text-xs">
+                            <FileDown className="size-3.5 text-primary" />
+                            Download Quote PDF
+                          </Button>
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">
+                          Quote PDF pending
+                        </span>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: enq._id,
+                            referenceCode: enq.referenceCode,
+                          })
+                        }
+                        className="h-8 px-2 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Delete enquiry ${enq.referenceCode}`}
                       >
-                        <Button size="sm" variant="outline" className="h-8 text-xs">
-                          <FileDown className="size-3.5 text-primary" />
-                          Download Quote PDF
-                        </Button>
-                      </a>
-                    ) : (
-                      <span className="text-[11px] text-muted-foreground">
-                        Quote PDF pending
-                      </span>
-                    )}
+                        <Trash2 className="size-3.5" />
+                        Delete
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -311,6 +354,15 @@ export default function MyEnquiriesPage() {
           })}
         </div>
       )}
+
+      <ConfirmDeleteDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        title="Delete enquiry?"
+        description={`This will permanently remove enquiry ${deleteTarget?.referenceCode ?? ""} from your history and your branch manager's queue.`}
+        confirmLabel="Delete Enquiry"
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

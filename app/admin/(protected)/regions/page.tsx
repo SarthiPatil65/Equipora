@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -29,11 +29,25 @@ import {
   type CreateRegionValues,
 } from "@/lib/validators-auth";
 
+const emptySubscribe = () => () => {};
+
 export default function AdminRegionsPage() {
-  const sessionToken = getStoredSessionToken() ?? "";
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const sessionToken = useSyncExternalStore(
+    emptySubscribe,
+    () => getStoredSessionToken() ?? "",
+    () => ""
+  );
+
+  const sessionData = useQuery(
+    convexApi.auth.getCurrentSession,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const isSuperAdmin = sessionData?.user?.role === "super_admin";
+
   const overview = useQuery(
     convexApi.dashboard.getSuperAdminOverview,
-    sessionToken ? { sessionToken } : "skip"
+    sessionToken && isSuperAdmin ? { sessionToken } : "skip"
   );
   const createRegion = useMutation(convexApi.regions.createRegion);
   const setRegionActive = useMutation(convexApi.regions.setRegionActive);
@@ -97,9 +111,13 @@ export default function AdminRegionsPage() {
         </Button>
       </div>
 
-      {!sessionToken ? (
+      {!mounted ? (
+        <Card className="border border-border p-10 text-center text-sm text-muted-foreground shadow-xs ring-0">
+          Loading regional overview from Convex...
+        </Card>
+      ) : !sessionToken ? (
         <Card className="border border-dashed border-border p-10 text-center text-sm text-muted-foreground shadow-xs ring-0">
-          Sign in via Passwordless OTP (Super Admin) at{" "}
+          Sign in as Super Admin at{" "}
           <span className="font-mono text-foreground">/admin/login</span> to load
           live Convex regional records.
         </Card>

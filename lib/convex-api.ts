@@ -57,6 +57,7 @@ export interface ConvexEnquiry {
   email: string;
   phone: string;
   productName?: string;
+  estimatedVolume?: string;
   message: string;
   status: "new" | "contacted" | "closed";
   internalNotes?: string;
@@ -598,6 +599,11 @@ export const convexApi = {
       { email: string },
       ConvexEnquiry[]
     >("enquiries:listBuyerEnquiries"),
+    deleteBuyerEnquiry: makeFunctionReference<
+      "mutation",
+      { enquiryId: string; email: string },
+      { ok: boolean }
+    >("enquiries:deleteBuyerEnquiry"),
     escalateEnquiryToAdmin: makeFunctionReference<
       "mutation",
       { sessionToken: string; enquiryId: string; reason: string },

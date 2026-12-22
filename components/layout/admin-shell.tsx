@@ -71,7 +71,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const logoutMutation = useMutation(convexApi.auth.logout);
   const escalatedEnquiries = useQuery(
     convexApi.enquiries.listEscalatedEnquiries,
-    hydrated && sessionToken && sessionData?.user ? { sessionToken } : "skip"
+    hydrated && sessionToken && sessionData?.user?.role === "super_admin"
+      ? { sessionToken }
+      : "skip"
   );
 
   const [collapsed, setCollapsed] = useState(false);
@@ -83,12 +85,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     (e) => e.status === "new"
   ).length;
 
-  // Protect admin routes using the real Convex session token
+  // Protect admin routes using the real Convex session token and Super Admin role
   useEffect(() => {
     if (hydrated && !sessionToken) {
       router.replace("/admin/login");
+      return;
     }
-  }, [hydrated, sessionToken, router]);
+    if (sessionData?.user && sessionData.user.role !== "super_admin") {
+      router.replace(
+        sessionData.user.regionId
+          ? `/regional?region=${encodeURIComponent(sessionData.user.regionId)}`
+          : "/regional"
+      );
+    }
+  }, [hydrated, sessionToken, sessionData, router]);
 
   // Close profile dropdown on outside click
   useEffect(() => {
@@ -101,7 +111,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
-  const ready = hydrated && Boolean(sessionToken) && Boolean(sessionData?.user);
+  const ready =
+    hydrated &&
+    Boolean(sessionToken) &&
+    sessionData?.user?.role === "super_admin";
 
   const displayName = sessionData?.user?.fullName ?? "Super Admin";
   const displayRole =

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
   AlertTriangle,
@@ -78,22 +78,47 @@ type RegionalTab =
   | "buyers"
   | "enquiries";
 
+const emptySubscribe = () => () => {};
+
 function RegionalDashboardInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedRegionId = searchParams.get("region") || undefined;
-  const sessionToken = getStoredSessionToken() ?? "";
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const sessionToken = useSyncExternalStore(
+    emptySubscribe,
+    () => getStoredSessionToken() ?? "",
+    () => ""
+  );
 
   const session = useQuery(
     convexApi.auth.getCurrentSession,
     sessionToken ? { sessionToken } : "skip"
   );
+  const authorizedRegionId =
+    session?.user.role === "super_admin"
+      ? requestedRegionId
+      : session?.user.regionId;
+
+  useEffect(() => {
+    if (
+      session?.user.role === "regional_manager" &&
+      session.user.regionId &&
+      requestedRegionId !== session.user.regionId
+    ) {
+      router.replace(
+        `/regional?region=${encodeURIComponent(session.user.regionId)}`
+      );
+    }
+  }, [session, requestedRegionId, router]);
+
   const stats = useQuery(
     convexApi.dashboard.getRegionalDashboardStats,
-    sessionToken ? { sessionToken, regionId: requestedRegionId } : "skip"
+    sessionToken && session
+      ? { sessionToken, regionId: authorizedRegionId }
+      : "skip"
   );
-  const activeRegionId =
-    stats?.region?._id ?? session?.user.regionId ?? requestedRegionId;
+  const activeRegionId = stats?.region?._id ?? authorizedRegionId;
   const branchInventoryRaw = useQuery(
     convexApi.inventory.listBranchInventory,
     sessionToken && activeRegionId
@@ -166,6 +191,21 @@ function RegionalDashboardInner() {
   const openQuoteBuilder = (enq: ConvexEnquiry) => {
     setQuoteTarget(enq);
     setQProduct(enq.productName || "Medical Equipment Supply");
+
+    // Extract the buyer's requested quantity from estimatedVolume or productName/message
+    const volMatch = enq.estimatedVolume?.match(/\d+/);
+    const qtyMatch =
+      enq.productName?.match(/Qty:\s*(\d+)/i) ??
+      enq.message?.match(/Qty:\s*(\d+)/i);
+    const parsedQty = volMatch?.[0] ?? qtyMatch?.[1];
+    if (parsedQty) {
+      setQQty(parsedQty);
+    }
+    if (enq.estimatedVolume?.trim()) {
+      setQMoq(enq.estimatedVolume.trim());
+    } else if (qtyMatch?.[1]) {
+      setQMoq(`${qtyMatch[1]}x MOQ`);
+    }
   };
 
   const handleCreateQuote = async (e: React.FormEvent) => {
@@ -361,6 +401,14 @@ function RegionalDashboardInner() {
       setSubmitting(false);
     }
   };
+
+  if (!mounted) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-sm text-muted-foreground">
+        Loading Regional Portal...
+      </div>
+    );
+  }
 
   if (!sessionToken) {
     return (
@@ -736,7 +784,7 @@ function RegionalDashboardInner() {
           <InventoryPanel
             sessionToken={sessionToken}
             isSuperAdmin={session?.user.role === "super_admin"}
-            regionId={stats?.region?._id ?? requestedRegionId}
+            regionId={activeRegionId}
             branchLabel={branchName}
           />
         )}
@@ -744,7 +792,7 @@ function RegionalDashboardInner() {
         {tab === "products" && (
           <BranchProductPicker
             sessionToken={sessionToken}
-            regionId={stats?.region?._id ?? session?.user.regionId ?? requestedRegionId}
+            regionId={activeRegionId}
             branchName={branchName}
           />
         )}
@@ -753,7 +801,7 @@ function RegionalDashboardInner() {
         {tab === "categories" && (
           <BranchCategoriesTab
             sessionToken={sessionToken}
-            regionId={stats?.region?._id ?? session?.user.regionId ?? requestedRegionId}
+            regionId={activeRegionId}
             branchName={branchName}
             isSuperAdmin={session?.user.role === "super_admin"}
           />
@@ -763,7 +811,7 @@ function RegionalDashboardInner() {
         {tab === "catalogues" && (
           <BranchCataloguesTab
             sessionToken={sessionToken}
-            regionId={stats?.region?._id ?? session?.user.regionId ?? requestedRegionId}
+            regionId={activeRegionId}
             branchName={branchName}
             isSuperAdmin={session?.user.role === "super_admin"}
           />

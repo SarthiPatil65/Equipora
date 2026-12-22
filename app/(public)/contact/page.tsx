@@ -45,6 +45,11 @@ function ContactFormInner() {
 
   const preselectedProduct = searchParams.get("product") ?? "";
   const preselectedCategory = searchParams.get("category") ?? "";
+  const rawVolume = searchParams.get("volume") ?? "";
+  const preselectedVolume =
+    rawVolume ||
+    preselectedProduct.match(/Qty:\s*([^)]+)/i)?.[1]?.trim() ||
+    "";
 
   const {
     register,
@@ -61,7 +66,7 @@ function ContactFormInner() {
       phone: currentBuyer?.phone ?? "",
       categorySlug: preselectedCategory,
       productName: preselectedProduct,
-      estimatedVolume: "",
+      estimatedVolume: preselectedVolume,
       regionName: currentBuyer?.regionName ?? "",
       pincode: "",
       message: preselectedProduct
