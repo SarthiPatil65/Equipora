@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Download, Eye, FileText, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -14,12 +15,45 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useMutation, useQuery } from "convex/react";
 import { Input } from "@/components/ui/input";
-import { useEquipora } from "@/lib/store";
+import { convexApi, type ConvexCatalogue, type ConvexCategory } from "@/lib/convex-api";
 import type { Catalogue } from "@/lib/types";
 
 export default function CataloguesPage() {
-  const { catalogues, incrementCatalogueDownload } = useEquipora();
+  const router = useRouter();
+  const cataloguesRaw = useQuery(convexApi.catalogues.listCatalogues, {});
+  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const incrementDownload = useMutation(
+    convexApi.catalogues.incrementCatalogueDownload
+  );
+  const catalogues = useMemo<Catalogue[]>(
+    () =>
+      ((cataloguesRaw ?? []) as ConvexCatalogue[]).map((c) => ({
+        id: c._id,
+        title: c.title,
+        description: c.description,
+        categoryId: c.categoryId ?? "all",
+        categoryLabel: c.categoryLabel,
+        version: c.version,
+        year: c.year,
+        pageCount: c.pageCount,
+        fileSize: c.fileSize,
+        fileName: c.fileName,
+        downloadUrl: c.downloadUrl,
+        downloads: c.downloads,
+        uploadedAt: new Date(c.uploadedAt).toISOString(),
+      })),
+    [cataloguesRaw]
+  );
+  const categories = useMemo(
+    () =>
+      ((categoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        slug: c.slug,
+      })),
+    [categoriesRaw]
+  );
   const [query, setQuery] = useState("");
   const [selectedLabel, setSelectedLabel] = useState("All");
   const [previewDoc, setPreviewDoc] = useState<Catalogue | null>(null);
@@ -44,10 +78,22 @@ export default function CataloguesPage() {
     });
   }, [catalogues, query, selectedLabel]);
 
+  const categorySlugById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.slug])),
+    [categories]
+  );
+
   const handleDownload = (doc: Catalogue) => {
-    incrementCatalogueDownload(doc.id);
-    toast.success(`Downloading ${doc.fileName}`, {
-      description: `${doc.fileSize} · ${doc.pageCount} pages`,
+    void incrementDownload({ catalogueId: doc.id });
+    const pdfUrl = `/api/catalogues/${encodeURIComponent(doc.id)}/pdf`;
+    const link = document.createElement("a");
+    link.href = pdfUrl;
+    link.download = doc.fileName || "Equipora-Catalogue.pdf";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast.success(`Generating live PDF for ${doc.title}`, {
+      description: "Includes all latest published products automatically.",
     });
   };
 
@@ -61,14 +107,22 @@ export default function CataloguesPage() {
         <span className="font-medium text-foreground">Catalogues</span>
       </nav>
 
-      <div className="border-b border-border pb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-          PDF Product Catalogues
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
-          Download up-to-date technical specification books, packaging tables, and
-          regulatory dossiers for hospital procurement committees.
-        </p>
+      <div className="flex flex-col items-start justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            PDF Product Catalogues
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
+            Live auto-generated PDFs — whenever Admin adds a new product, it is
+            included automatically in the downloaded catalogue.
+          </p>
+        </div>
+        <a href="/api/catalogues/master/pdf" download="Equipora-Master-Catalogue.pdf">
+          <Button className="h-9">
+            <Download className="size-4" />
+            Generate Live Master PDF
+          </Button>
+        </a>
       </div>
 
       {/* Filters */}
@@ -101,6 +155,20 @@ export default function CataloguesPage() {
       </div>
 
       {/* Catalogue cards */}
+      {cataloguesRaw === undefined ? (
+        <div className="mt-8 rounded-xl border border-border bg-card p-12 text-center text-sm text-muted-foreground">
+          Loading catalogues...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="mt-8 rounded-xl border border-dashed border-border bg-card p-12 text-center">
+          <p className="text-sm font-medium text-foreground">
+            No catalogues available yet
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Catalogues uploaded by the Admin will appear here automatically.
+          </p>
+        </div>
+      ) : (
       <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
         {filtered.map((doc) => (
           <article
@@ -174,6 +242,7 @@ export default function CataloguesPage() {
           </article>
         ))}
       </div>
+      )}
 
       {/* Preview dialog */}
       <Dialog open={!!previewDoc} onOpenChange={(o) => !o && setPreviewDoc(null)}>

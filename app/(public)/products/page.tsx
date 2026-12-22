@@ -15,15 +15,72 @@ import { ProductCard } from "@/components/public/product-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useQuery } from "convex/react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { convexApi, type ConvexCategory, type ConvexProduct } from "@/lib/convex-api";
 import { useEquipora } from "@/lib/store";
+import type { Category, Product } from "@/lib/types";
 
 const PAGE_SIZE = 6;
 
 function ProductsListingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { categories, products, hydrated } = useEquipora();
+  const { currentBuyer } = useEquipora();
+  const publicRegions = useQuery(convexApi.auth.listPublicActiveRegions, {});
+  const buyerRegionName = currentBuyer?.regionName?.trim().toLowerCase() ?? "";
+  const buyerRegion = buyerRegionName
+    ? (publicRegions ?? []).find((r) => r.name.trim().toLowerCase() === buyerRegionName)
+    : undefined;
+  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const waitingForBuyerRegion = Boolean(buyerRegionName) && publicRegions === undefined;
+  const productsRaw = useQuery(
+    convexApi.products.listPublishedProducts,
+    waitingForBuyerRegion
+      ? "skip"
+      : buyerRegion
+        ? { regionId: buyerRegion._id }
+        : {}
+  );
+  const hydrated = categoriesRaw !== undefined && productsRaw !== undefined;
+  const categories = useMemo<Category[]>(
+    () =>
+      ((categoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        image: c.image,
+        icon: c.icon,
+        visible: c.visible,
+        displayOrder: c.displayOrder,
+        updatedAt: new Date(c.updatedAt).toISOString(),
+      })),
+    [categoriesRaw]
+  );
+  const products = useMemo<Product[]>(() => {
+    const slugById = new Map(categories.map((c) => [c.id, c.slug]));
+    return ((productsRaw ?? []) as ConvexProduct[]).map((p) => ({
+      id: p._id,
+      sku: p.sku,
+      name: p.name,
+      slug: p.slug,
+      categoryId: p.categoryId,
+      categorySlug: slugById.get(p.categoryId) ?? "",
+      shortDescription: p.shortDescription,
+      description: p.description,
+      images: p.images,
+      specifications: p.specifications,
+      complianceBadges: p.complianceBadges,
+      moq: p.moq,
+      leadTime: p.leadTime,
+      status: p.status,
+      outOfStock: p.outOfStock,
+      featured: p.featured,
+      createdAt: new Date(p.createdAt).toISOString(),
+      updatedAt: new Date(p.updatedAt).toISOString(),
+    }));
+  }, [productsRaw, categories]);
 
   const urlCategory = searchParams.get("category") ?? "all";
   const urlQuery = searchParams.get("q") ?? "";

@@ -1,14 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import {
-  SEED_ADMIN_PROFILE,
-  SEED_BUYER_USERS,
-  SEED_CATALOGUES,
-  SEED_CATEGORIES,
-  SEED_ENQUIRIES,
-  SEED_PRODUCTS,
-} from "@/lib/seed-data";
+import { authClient } from "@/lib/auth-client";
+import { SEED_ADMIN_PROFILE } from "@/lib/seed-data";
 import type {
   AdminProfile,
   BuyerUser,
@@ -53,10 +47,26 @@ interface EquiporaContextValue extends StoreState {
     role?: string;
     email: string;
     phone?: string;
+    avatarUrl?: string;
     password: string;
   }) => Promise<{ ok: boolean; error?: string; user?: BuyerUser }>;
   loginBuyer: (email: string, password: string) => Promise<{ ok: boolean; error?: string; user?: BuyerUser }>;
   logoutBuyer: () => void;
+  updateBuyerProfile: (
+    patch: Partial<
+      Pick<
+        BuyerUser,
+        | "fullName"
+        | "organisation"
+        | "orgType"
+        | "licenseNumber"
+        | "role"
+        | "phone"
+        | "regionName"
+        | "avatarUrl"
+      >
+    >
+  ) => void;
   toggleBuyerAccess: (id: string) => void;
   setBuyerVerificationStatus: (id: string, status: VerificationStatus) => void;
   deleteBuyerUser: (id: string) => void;
@@ -90,11 +100,11 @@ interface EquiporaContextValue extends StoreState {
 }
 
 const DEFAULT_STATE: StoreState = {
-  categories: SEED_CATEGORIES,
-  products: SEED_PRODUCTS,
-  catalogues: SEED_CATALOGUES,
-  enquiries: SEED_ENQUIRIES,
-  buyerUsers: SEED_BUYER_USERS,
+  categories: [],
+  products: [],
+  catalogues: [],
+  enquiries: [],
+  buyerUsers: [],
   adminProfile: SEED_ADMIN_PROFILE,
 };
 
@@ -120,11 +130,11 @@ export function EquiporaDataProvider({ children }: { children: React.ReactNode }
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<StoreState>;
           setState({
-            categories: parsed.categories?.length ? parsed.categories : SEED_CATEGORIES,
-            products: parsed.products?.length ? parsed.products : SEED_PRODUCTS,
-            catalogues: parsed.catalogues?.length ? parsed.catalogues : SEED_CATALOGUES,
-            enquiries: parsed.enquiries?.length ? parsed.enquiries : SEED_ENQUIRIES,
-            buyerUsers: parsed.buyerUsers?.length ? parsed.buyerUsers : SEED_BUYER_USERS,
+            categories: parsed.categories ?? [],
+            products: parsed.products ?? [],
+            catalogues: parsed.catalogues ?? [],
+            enquiries: parsed.enquiries ?? [],
+            buyerUsers: parsed.buyerUsers ?? [],
             adminProfile: parsed.adminProfile ?? SEED_ADMIN_PROFILE,
           });
         }
@@ -200,6 +210,7 @@ export function EquiporaDataProvider({ children }: { children: React.ReactNode }
     role?: string;
     email: string;
     phone?: string;
+    avatarUrl?: string;
     password: string;
   }) => {
     // Integration point for Better Auth signUp.email(...) + Convex buyerUsers mutation
@@ -224,6 +235,7 @@ export function EquiporaDataProvider({ children }: { children: React.ReactNode }
       role: input.role?.trim() || undefined,
       email,
       phone: input.phone?.trim() || undefined,
+      avatarUrl: input.avatarUrl || undefined,
       password: input.password,
       hasAccess: false, // Requires admin approval before viewing full catalogue
       createdAt: now,
@@ -260,12 +272,46 @@ export function EquiporaDataProvider({ children }: { children: React.ReactNode }
   };
 
   const logoutBuyer = () => {
+    void authClient.signOut().catch(() => {});
     setCurrentBuyerId(null);
     try {
       window.localStorage.removeItem(BUYER_AUTH_KEY);
     } catch {
       // ignore
     }
+  };
+
+  const updateBuyerProfile = (
+    patch: Partial<
+      Pick<
+        BuyerUser,
+        | "fullName"
+        | "organisation"
+        | "orgType"
+        | "licenseNumber"
+        | "role"
+        | "phone"
+        | "regionName"
+        | "avatarUrl"
+      >
+    >
+  ) => {
+    if (!currentBuyerId) return;
+    setState((prev) => ({
+      ...prev,
+      buyerUsers: prev.buyerUsers.map((u) =>
+        u.id === currentBuyerId
+          ? {
+              ...u,
+              ...patch,
+              ...(patch.licenseNumber !== undefined
+                ? { licenseNumber: patch.licenseNumber.trim().toUpperCase() }
+                : {}),
+              updatedAt: new Date().toISOString(),
+            }
+          : u
+      ),
+    }));
   };
 
   const toggleBuyerAccess = (id: string) => {
@@ -541,6 +587,7 @@ export function EquiporaDataProvider({ children }: { children: React.ReactNode }
         signupBuyer,
         loginBuyer,
         logoutBuyer,
+        updateBuyerProfile,
         toggleBuyerAccess,
         setBuyerVerificationStatus,
         deleteBuyerUser,

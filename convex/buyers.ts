@@ -18,6 +18,7 @@ export const submitBuyerVerification = mutation({
     role: v.optional(v.string()),
     email: v.string(),
     phone: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const email = args.email.trim().toLowerCase();
@@ -41,6 +42,7 @@ export const submitBuyerVerification = mutation({
       role: args.role?.trim() || undefined,
       email,
       phone: args.phone?.trim() || undefined,
+      avatarUrl: args.avatarUrl || undefined,
       hasAccess: false,
       createdAt: now,
       updatedAt: now,
@@ -129,6 +131,59 @@ export const setBuyerVerificationStatus = mutation({
       resourceId: args.buyerId,
       regionId: user.regionId,
       metadata: { organisation: buyer.organisation },
+    });
+
+    return { ok: true };
+  },
+});
+
+export const updateBuyerProfileByEmail = mutation({
+  args: {
+    email: v.string(),
+    fullName: v.string(),
+    organisation: v.string(),
+    orgType: v.optional(
+      v.union(
+        v.literal("hospital"),
+        v.literal("clinic"),
+        v.literal("pharmacy"),
+        v.literal("diagnostic_lab"),
+        v.literal("distributor")
+      )
+    ),
+    licenseNumber: v.optional(v.string()),
+    regionName: v.optional(v.string()),
+    role: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase();
+    const existing = await ctx.db
+      .query("buyerUsers")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+
+    if (!existing) {
+      throw new ConvexError("Buyer profile not found.");
+    }
+
+    await ctx.db.patch("buyerUsers", existing._id, {
+      fullName: args.fullName.trim(),
+      organisation: args.organisation.trim(),
+      ...(args.orgType !== undefined ? { orgType: args.orgType } : {}),
+      ...(args.licenseNumber !== undefined
+        ? { licenseNumber: args.licenseNumber.trim().toUpperCase() }
+        : {}),
+      ...(args.regionName !== undefined
+        ? { regionName: args.regionName.trim() }
+        : {}),
+      ...(args.role !== undefined ? { role: args.role.trim() || undefined } : {}),
+      ...(args.phone !== undefined
+        ? { phone: args.phone.trim() || undefined }
+        : {}),
+      avatarUrl: args.avatarUrl || undefined,
+      updatedAt: Date.now(),
     });
 
     return { ok: true };

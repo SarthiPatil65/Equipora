@@ -79,6 +79,10 @@ export default function AdminAndManagerAccessPage() {
         accessKey: values.accessKey,
         regionId: values.regionId || undefined,
       });
+      if (res.status === "error") {
+        setErrorMsg(res.message);
+        return;
+      }
       setStoredSessionToken(res.sessionToken);
       toast.success(`Welcome back, ${res.user.fullName}`);
 

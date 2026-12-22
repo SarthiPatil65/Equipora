@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -20,24 +22,100 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useEquipora } from "@/lib/store";
+import { convexApi, type ConvexCategory, type ConvexProduct } from "@/lib/convex-api";
+import { getStoredSessionToken } from "@/lib/device";
 import type { Product } from "@/lib/types";
 
 const PAGE_SIZE = 6;
 
-export default function AdminProductsPage() {
-  const {
-    products,
-    categories,
-    toggleProductStatus,
-    deleteProduct,
-  } = useEquipora();
+function formatConvexError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  const match = raw.match(/ConvexError:\s*(.+?)(?:\s+at handler|\s+Called by client|$)/);
+  return match?.[1]?.trim() || raw || fallback;
+}
+
+function AdminProductsPageInner() {
+  const searchParams = useSearchParams();
+  const initialCategory = searchParams.get("category") ?? "all";
+  const sessionToken = getStoredSessionToken() ?? "";
+  const convexCategoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const convexProductsRaw = useQuery(
+    convexApi.products.listAllProducts,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const toggleProductStatus = useMutation(convexApi.products.toggleProductStatus);
+  const deleteProduct = useMutation(convexApi.products.deleteProduct);
+
+  const isLoading =
+    Boolean(sessionToken) &&
+    (convexCategoriesRaw === undefined || convexProductsRaw === undefined);
+
+  const convexCategories = useMemo(
+    () => (convexCategoriesRaw ?? []) as ConvexCategory[],
+    [convexCategoriesRaw]
+  );
+  const convexProducts = useMemo(
+    () => (convexProductsRaw ?? []) as ConvexProduct[],
+    [convexProductsRaw]
+  );
+
+  const categories = useMemo(
+    () =>
+      convexCategories.map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        image: c.image,
+        icon: c.icon,
+        visible: c.visible,
+        displayOrder: c.displayOrder,
+        updatedAt: new Date(c.updatedAt).toISOString(),
+      })),
+    [convexCategories]
+  );
+
+  const products = useMemo(
+    () =>
+      convexProducts.map<Product>((p) => ({
+        id: p._id,
+        sku: p.sku,
+        name: p.name,
+        slug: p.slug,
+        categoryId: p.categoryId,
+        categorySlug:
+          convexCategories.find((c) => c._id === p.categoryId)?.slug ?? "",
+        shortDescription: p.shortDescription,
+        description: p.description,
+        images: p.images,
+        specifications: p.specifications,
+        complianceBadges: p.complianceBadges,
+        moq: p.moq,
+        leadTime: p.leadTime,
+        status: p.status,
+        outOfStock: p.outOfStock,
+        featured: p.featured,
+        createdAt: new Date(p.createdAt).toISOString(),
+        updatedAt: new Date(p.updatedAt).toISOString(),
+      })),
+    [convexProducts, convexCategories]
+  );
 
   const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory);
+  const [prevInitialCategory, setPrevInitialCategory] = useState(initialCategory);
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+
+  if (prevInitialCategory !== initialCategory) {
+    setPrevInitialCategory(initialCategory);
+    setCategoryFilter(initialCategory);
+    setPage(1);
+  }
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((c) => [c.id, c.name])),
@@ -66,17 +144,30 @@ export default function AdminProductsPage() {
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const handleToggleStatus = (product: Product) => {
-    toggleProductStatus(product.id);
-    const next = product.status === "published" ? "Draft" : "Published";
-    toast.success(`${product.sku} moved to ${next}`);
+  const handleToggleStatus = async (product: Product) => {
+    if (!sessionToken) return;
+    try {
+      const res = await toggleProductStatus({
+        sessionToken,
+        productId: product.id,
+      });
+      toast.success(
+        `${product.sku} moved to ${res.status === "published" ? "Published" : "Draft"}`
+      );
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not update product status."));
+    }
   };
 
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    deleteProduct(deleteTarget.id);
-    toast.success(`Deleted ${deleteTarget.name}`);
-    setDeleteTarget(null);
+  const confirmDelete = async () => {
+    if (!deleteTarget || !sessionToken) return;
+    try {
+      await deleteProduct({ sessionToken, productId: deleteTarget.id });
+      toast.success(`Deleted ${deleteTarget.name}`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not delete product."));
+    }
   };
 
   return (
@@ -90,12 +181,14 @@ export default function AdminProductsPage() {
             Add, edit, publish, and maintain technical specifications for your catalogue.
           </p>
         </div>
-        <Link href="/admin/products/new">
-          <Button className="h-9">
-            <Plus className="size-4" />
-            Add Product
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/admin/products/new">
+            <Button className="h-9">
+              <Plus className="size-4" />
+              Add Product
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Filters toolbar */}
@@ -150,13 +243,35 @@ export default function AdminProductsPage() {
       </Card>
 
       {/* Product Blocks Grid */}
-      {pageItems.length === 0 ? (
+      {!sessionToken ? (
         <Card className="border border-dashed border-border p-14 text-center shadow-xs ring-0">
           <p className="text-sm font-medium text-foreground">
-            No products match your current filters.
+            Admin session not found in this tab.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Try clearing your search or selecting another category.
+            Your products are safe in Convex. Please sign in again to load them.
+          </p>
+          <Link href="/admin/login" className="mt-4 inline-block">
+            <Button size="sm">Go to Admin Login</Button>
+          </Link>
+        </Card>
+      ) : isLoading ? (
+        <Card className="border border-border p-14 text-center shadow-xs ring-0">
+          <p className="text-sm text-muted-foreground">
+            Loading products from Convex...
+          </p>
+        </Card>
+      ) : pageItems.length === 0 ? (
+        <Card className="border border-dashed border-border p-14 text-center shadow-xs ring-0">
+          <p className="text-sm font-medium text-foreground">
+            {products.length === 0
+              ? "No products in the database yet."
+              : "No products match your current filters."}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {products.length === 0
+              ? "Click \"Add Product\" to add your first product."
+              : "Try clearing your search or selecting another category."}
           </p>
         </Card>
       ) : (
@@ -305,5 +420,19 @@ export default function AdminProductsPage() {
         onConfirm={confirmDelete}
       />
     </div>
+  );
+}
+
+export default function AdminProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl py-12 text-center text-sm text-muted-foreground">
+          Loading products...
+        </div>
+      }
+    >
+      <AdminProductsPageInner />
+    </Suspense>
   );
 }

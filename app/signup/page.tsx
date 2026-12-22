@@ -9,9 +9,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AlertCircle,
   ArrowLeft,
+  Camera,
   CheckCircle2,
   Eye,
   EyeOff,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +28,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authClient } from "@/lib/auth-client";
 import { convexApi } from "@/lib/convex-api";
 import { useEquipora } from "@/lib/store";
 import { buyerSignupSchema, type BuyerSignupValues } from "@/lib/validators";
@@ -39,8 +42,29 @@ export default function BuyerSignupPage() {
   );
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
   const [createdEmail, setCreatedEmail] = useState<string | null>(null);
   const [createdRegion, setCreatedRegion] = useState<string | null>(null);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select a valid image file (PNG, JPG, WebP).");
+      return;
+    }
+    if (file.size > 1.5 * 1024 * 1024) {
+      toast.error("Profile photo must be smaller than 1.5 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAvatarUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const {
     register,
@@ -64,23 +88,35 @@ export default function BuyerSignupPage() {
 
   const onSubmit = async (values: BuyerSignupValues) => {
     setAuthError(null);
-    const res = await signupBuyer({
+    const email = values.email.trim().toLowerCase();
+
+    // 1. Create the buyer's real authenticated account in Better Auth (Convex-backed)
+    const { error: betterAuthError } = await authClient.signUp.email({
+      name: values.fullName.trim(),
+      email,
+      password: values.password,
+    });
+
+    if (betterAuthError) {
+      setAuthError(betterAuthError.message || "Could not create account.");
+      return;
+    }
+
+    // 2. Sync buyer profile into local UI store for seamless client context
+    await signupBuyer({
       fullName: values.fullName,
       organisation: values.organisation,
       orgType: values.orgType,
       licenseNumber: values.licenseNumber,
       regionName: values.regionName,
       role: values.role,
-      email: values.email,
+      email,
       phone: values.phone,
+      avatarUrl,
       password: values.password,
-    });
-    if (!res.ok) {
-      setAuthError(res.error ?? "Could not create account.");
-      return;
-    }
+    }).catch(() => {});
 
-    // Route the verification request to the selected branch's Regional Manager in Convex
+    // 3. Route the verification request to the selected branch's Regional Manager in Convex
     try {
       await submitBuyerVerification({
         fullName: values.fullName,
@@ -89,17 +125,18 @@ export default function BuyerSignupPage() {
         licenseNumber: values.licenseNumber,
         regionName: values.regionName,
         role: values.role,
-        email: values.email,
+        email,
         phone: values.phone,
+        avatarUrl,
       });
     } catch {
-      // If email already exists in Convex verification queue, keep local signup UX smooth
+      // If email already exists in Convex verification queue, keep signup UX smooth
     }
 
-    setCreatedEmail(values.email);
+    setCreatedEmail(email);
     setCreatedRegion(values.regionName);
     toast.success(
-      `Verification request sent to ${values.regionName} branch manager`
+      `Account created & verification request sent to ${values.regionName} branch manager`
     );
   };
 
@@ -174,6 +211,54 @@ export default function BuyerSignupPage() {
                 )}
 
                 <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                  {/* Optional Profile Photo picker */}
+                  <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/30 p-3.5">
+                    <div className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-card text-muted-foreground">
+                      {avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={avatarUrl}
+                          alt="Profile preview"
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <Camera className="size-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">
+                        Profile Photo (optional)
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        PNG, JPG, or WebP up to 1.5 MB.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted">
+                        <Camera className="size-3.5 text-primary" />
+                        {avatarUrl ? "Change" : "Upload"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePhotoChange}
+                          className="sr-only"
+                        />
+                      </label>
+                      {avatarUrl && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => setAvatarUrl(undefined)}
+                          aria-label="Remove profile photo"
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="fullName">Full Name *</Label>

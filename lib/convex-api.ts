@@ -81,6 +81,7 @@ export interface ConvexBuyer {
   role?: string;
   email: string;
   phone?: string;
+  avatarUrl?: string;
   hasAccess: boolean;
   createdAt: number;
   updatedAt: number;
@@ -236,19 +237,23 @@ export const convexApi = {
     loginWithAccessKey: makeFunctionReference<
       "mutation",
       { username: string; accessKey: string; regionId?: string },
-      {
-        status: "authenticated";
-        sessionToken: string;
-        expiresAt: number;
-        selectedRegionId?: string;
-        user: {
-          _id: string;
-          username: string;
-          fullName: string;
-          role: "super_admin" | "regional_manager";
-          regionId?: string;
-        };
-      }
+      | {
+          status: "authenticated";
+          sessionToken: string;
+          expiresAt: number;
+          selectedRegionId?: string;
+          user: {
+            _id: string;
+            username: string;
+            fullName: string;
+            role: "super_admin" | "regional_manager";
+            regionId?: string;
+          };
+        }
+      | {
+          status: "error";
+          message: string;
+        }
     >("auth:loginWithAccessKey"),
     logout: makeFunctionReference<"mutation", { sessionToken: string }, { ok: boolean }>(
       "auth:logout"
@@ -429,7 +434,7 @@ export const convexApi = {
   products: {
     listPublishedProducts: makeFunctionReference<
       "query",
-      { categoryId?: string; regionId?: string },
+      { categoryId?: string; regionId?: string; includeAllMaster?: boolean },
       ConvexProduct[]
     >("products:listPublishedProducts"),
     getProductBySlug: makeFunctionReference<
@@ -703,6 +708,7 @@ export const convexApi = {
         role?: string;
         email: string;
         phone?: string;
+        avatarUrl?: string;
       },
       { id: string; status: "pending" }
     >("buyers:submitBuyerVerification"),
@@ -726,5 +732,36 @@ export const convexApi = {
         hasAccess: boolean;
       } | null
     >("buyers:getBuyerStatusByEmail"),
+    updateBuyerProfileByEmail: makeFunctionReference<
+      "mutation",
+      {
+        email: string;
+        fullName: string;
+        organisation: string;
+        orgType?: "hospital" | "clinic" | "pharmacy" | "diagnostic_lab" | "distributor";
+        licenseNumber?: string;
+        regionName?: string;
+        role?: string;
+        phone?: string;
+        avatarUrl?: string;
+      },
+      { ok: boolean }
+    >("buyers:updateBuyerProfileByEmail"),
+  },
+  seedCatalog: {
+    seedFullCatalogAndStock: makeFunctionReference<
+      "mutation",
+      Record<string, never>,
+      {
+        ok: boolean;
+        deletedCategories: number;
+        deletedProducts: number;
+        deletedInventory: number;
+        deletedMovements: number;
+        createdCategories: number;
+        createdProducts: number;
+        totalProducts: number;
+      }
+    >("seedCatalog:seedFullCatalogAndStock"),
   },
 };

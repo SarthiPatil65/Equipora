@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authClient } from "@/lib/auth-client";
 import { useEquipora } from "@/lib/store";
 import { buyerLoginSchema, type BuyerLoginValues } from "@/lib/validators";
 
@@ -45,7 +46,6 @@ function LoginFormInner() {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<BuyerLoginValues>({
     resolver: zodResolver(buyerLoginSchema),
@@ -54,29 +54,44 @@ function LoginFormInner() {
 
   const onSubmit = async (values: BuyerLoginValues) => {
     setAuthError(null);
-    const res = await loginBuyer(values.email, values.password);
-    if (!res.ok) {
-      setAuthError(res.error ?? "Unable to sign in.");
+    const email = values.email.trim().toLowerCase();
+
+    // Authenticate with Better Auth (server-side session + hashed password)
+    const { data, error } = await authClient.signIn.email({
+      email,
+      password: values.password,
+    });
+
+    if (error) {
+      // Fallback: if this buyer exists in legacy localStorage store, let them sign in
+      const legacy = await loginBuyer(email, values.password);
+      if (!legacy.ok) {
+        setAuthError(error.message || legacy.error || "Invalid email or password.");
+        return;
+      }
+      if (legacy.user?.hasAccess) {
+        const regionSuffix = values.regionName
+          ? `?region=${encodeURIComponent(values.regionName)}`
+          : legacy.user.regionName
+            ? `?region=${encodeURIComponent(legacy.user.regionName)}`
+            : "";
+        toast.success(`Welcome back, ${legacy.user.fullName}`);
+        router.replace(nextUrl === "/products" ? `/products${regionSuffix}` : nextUrl);
+      } else {
+        toast.info("Signed in — account access pending admin approval");
+        router.replace("/products");
+      }
       return;
     }
-    if (res.user?.hasAccess) {
-      const regionSuffix = values.regionName
-        ? `?region=${encodeURIComponent(values.regionName)}`
-        : res.user.regionName
-          ? `?region=${encodeURIComponent(res.user.regionName)}`
-          : "";
-      toast.success(`Welcome back, ${res.user.fullName}`);
-      router.replace(nextUrl === "/products" ? `/products${regionSuffix}` : nextUrl);
-    } else {
-      toast.info("Signed in — account access pending admin approval");
-      router.replace("/products");
-    }
-  };
 
-  const fillDemo = (email: string) => {
-    setValue("email", email, { shouldValidate: true });
-    setValue("password", "password123", { shouldValidate: true });
-    setAuthError(null);
+    // Keep local UI context synced if buyer exists in store
+    await loginBuyer(email, values.password).catch(() => {});
+
+    const regionSuffix = values.regionName
+      ? `?region=${encodeURIComponent(values.regionName)}`
+      : "";
+    toast.success(`Welcome back, ${data?.user?.name || email}`);
+    router.replace(nextUrl === "/products" ? `/products${regionSuffix}` : nextUrl);
   };
 
   return (
@@ -184,30 +199,6 @@ function LoginFormInner() {
                 {isSubmitting ? "Signing in..." : "Sign In"}
               </Button>
             </form>
-
-            {/* Preview demo account quick-fill */}
-            <div className="mt-5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
-              <p className="font-medium text-foreground">Preview Accounts</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo("buyer@meridianmed.org")}
-                  className="rounded-md border border-primary/30 bg-secondary px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-secondary/80"
-                >
-                  Approved buyer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("pending@novacare.health")}
-                  className="rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Pending approval
-                </button>
-              </div>
-              <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
-                Password: password123
-              </p>
-            </div>
 
             <p className="mt-5 text-center text-xs text-muted-foreground">
               Need access for your hospital or organisation?{" "}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -15,6 +16,7 @@ import { toast } from "sonner";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -26,22 +28,74 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useEquipora } from "@/lib/store";
+import {
+  convexApi,
+  type ConvexCatalogue,
+  type ConvexCategory,
+} from "@/lib/convex-api";
+import { getStoredSessionToken } from "@/lib/device";
 import type { Catalogue } from "@/lib/types";
 import {
   catalogueFormSchema,
   type CatalogueFormValues,
 } from "@/lib/validators";
 
+function formatConvexError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  const match = raw.match(/ConvexError:\s*(.+?)(?:\s+at handler|\s+Called by client|$)/);
+  return match?.[1]?.trim() || raw || fallback;
+}
+
 export default function AdminCataloguesPage() {
-  const {
-    catalogues,
-    categories,
-    addCatalogue,
-    updateCatalogue,
-    deleteCatalogue,
-    incrementCatalogueDownload,
-  } = useEquipora();
+  const sessionToken = getStoredSessionToken() ?? "";
+  const convexCataloguesRaw = useQuery(
+    convexApi.catalogues.listManageableCatalogues,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const convexCategoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+
+  const createCatalogue = useMutation(convexApi.catalogues.createCatalogue);
+  const updateCatalogue = useMutation(convexApi.catalogues.updateCatalogue);
+  const deleteCatalogue = useMutation(convexApi.catalogues.deleteCatalogue);
+  const incrementCatalogueDownload = useMutation(
+    convexApi.catalogues.incrementCatalogueDownload
+  );
+
+  const isLoading =
+    Boolean(sessionToken) &&
+    (convexCataloguesRaw === undefined || convexCategoriesRaw === undefined);
+
+  const categories = useMemo(
+    () =>
+      ((convexCategoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        name: c.name,
+      })),
+    [convexCategoriesRaw]
+  );
+
+  const catalogues = useMemo<Catalogue[]>(
+    () =>
+      ((convexCataloguesRaw ?? []) as ConvexCatalogue[]).map((d) => ({
+        id: d._id,
+        title: d.title,
+        description: d.description,
+        categoryId: d.categoryId ?? "all",
+        categoryLabel: d.categoryLabel,
+        version: d.version,
+        year: d.year,
+        pageCount: d.pageCount,
+        fileSize: d.fileSize,
+        fileName: d.fileName,
+        downloadUrl: d.downloadUrl,
+        downloads: d.downloads,
+        uploadedAt: new Date(d.uploadedAt).toISOString(),
+      })),
+    [convexCataloguesRaw]
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Catalogue | null>(null);
@@ -97,34 +151,78 @@ export default function AdminCataloguesPage() {
     setModalOpen(true);
   };
 
-  const onSubmit = (values: CatalogueFormValues) => {
+  const onSubmit = async (values: CatalogueFormValues) => {
+    if (!sessionToken) {
+      toast.error("Please sign in again to save changes.");
+      return;
+    }
     const label =
       values.categoryId === "all"
         ? "All Divisions"
         : categories.find((c) => c.id === values.categoryId)?.name ?? "General";
 
-    if (editing) {
-      updateCatalogue(editing.id, {
-        ...values,
-        categoryLabel: label,
-      });
-      toast.success(`Updated "${values.title}"`);
-    } else {
-      addCatalogue({
-        ...values,
-        categoryLabel: label,
-        downloadUrl: `/catalogues/${values.fileName}`,
-      });
-      toast.success(`Uploaded "${values.title}"`);
+    try {
+      if (editing) {
+        await updateCatalogue({
+          sessionToken,
+          catalogueId: editing.id,
+          title: values.title,
+          description: values.description,
+          categoryLabel: label,
+          version: values.version,
+          year: values.year,
+          pageCount: values.pageCount,
+          fileSize: values.fileSize,
+          fileName: values.fileName,
+        });
+        toast.success(`Updated "${values.title}"`);
+      } else {
+        await createCatalogue({
+          sessionToken,
+          title: values.title,
+          description: values.description,
+          categoryId: values.categoryId === "all" ? undefined : values.categoryId,
+          categoryLabel: label,
+          version: values.version,
+          year: values.year,
+          pageCount: values.pageCount,
+          fileSize: values.fileSize,
+          fileName: values.fileName,
+          downloadUrl: `/catalogues/${values.fileName}`,
+        });
+        toast.success(`Uploaded "${values.title}"`);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not save catalogue."));
     }
-    setModalOpen(false);
   };
 
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    deleteCatalogue(deleteTarget.id);
-    toast.success(`Deleted "${deleteTarget.title}"`);
-    setDeleteTarget(null);
+  const confirmDelete = async () => {
+    if (!deleteTarget || !sessionToken) return;
+    try {
+      await deleteCatalogue({ sessionToken, catalogueId: deleteTarget.id });
+      toast.success(`Deleted "${deleteTarget.title}"`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not delete catalogue."));
+    }
+  };
+
+  const triggerPdfDownload = async (doc: Catalogue) => {
+    try {
+      await incrementCatalogueDownload({ catalogueId: doc.id });
+    } catch {
+      // Continue generating PDF even if counter increment fails
+    }
+    const pdfUrl = `/api/catalogues/${encodeURIComponent(doc.id)}/pdf`;
+    const link = document.createElement("a");
+    link.href = pdfUrl;
+    link.download = doc.fileName || "Equipora-Catalogue.pdf";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast.success(`Generated live PDF: ${doc.fileName}`);
   };
 
   return (
@@ -145,6 +243,22 @@ export default function AdminCataloguesPage() {
       </div>
 
       {/* Catalogue Blocks Grid */}
+      {isLoading ? (
+        <Card className="border border-border p-14 text-center shadow-xs ring-0">
+          <p className="text-sm text-muted-foreground">
+            Loading catalogues from Convex...
+          </p>
+        </Card>
+      ) : catalogues.length === 0 ? (
+        <Card className="border border-dashed border-border p-14 text-center shadow-xs ring-0">
+          <p className="text-sm font-medium text-foreground">
+            No catalogues in the database yet.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Click &ldquo;Upload PDF&rdquo; to register your first catalogue in Convex.
+          </p>
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {catalogues.map((doc) => (
           <article
@@ -217,10 +331,7 @@ export default function AdminCataloguesPage() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => {
-                      incrementCatalogueDownload(doc.id);
-                      toast.success(`Downloading ${doc.fileName}`);
-                    }}
+                    onClick={() => void triggerPdfDownload(doc)}
                   >
                     <Download className="size-3.5" />
                   </Button>
@@ -249,6 +360,7 @@ export default function AdminCataloguesPage() {
           </article>
         ))}
       </div>
+      )}
 
       {/* Upload / Edit Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
@@ -375,12 +487,17 @@ export default function AdminCataloguesPage() {
                 <Button variant="outline" onClick={() => setPreviewDoc(null)}>
                   Close
                 </Button>
-                <Button
-                  onClick={() => {
-                    incrementCatalogueDownload(previewDoc.id);
-                    toast.success(`Downloading ${previewDoc.fileName}`);
-                  }}
+                <a
+                  href={`/api/catalogues/${encodeURIComponent(previewDoc.id)}/pdf?inline=1`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
+                  <Button variant="secondary">
+                    <Eye className="size-4" />
+                    Open Live PDF
+                  </Button>
+                </a>
+                <Button onClick={() => void triggerPdfDownload(previewDoc)}>
                   <Download className="size-4" />
                   Download
                 </Button>

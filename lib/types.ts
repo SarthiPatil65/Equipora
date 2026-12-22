@@ -109,6 +109,7 @@ export interface BuyerUser {
   role?: string;
   email: string;
   phone?: string;
+  avatarUrl?: string;
   regionName?: string;
   verificationStatus?: VerificationStatus;
   password?: string; // Preview mode only — replaced by Better Auth in production

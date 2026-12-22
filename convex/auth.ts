@@ -165,7 +165,7 @@ export const loginWithAccessKey = mutation({
     const rawKey = args.accessKey.trim();
 
     if (!username || !rawKey) {
-      throw new ConvexError(GENERIC_LOGIN_ERROR);
+      return { status: "error" as const, message: GENERIC_LOGIN_ERROR };
     }
 
     const user = await ctx.db
@@ -181,14 +181,15 @@ export const loginWithAccessKey = mutation({
       !user.accessKeyHash ||
       !user.accessKeySalt
     ) {
-      throw new ConvexError(GENERIC_LOGIN_ERROR);
+      return { status: "error" as const, message: GENERIC_LOGIN_ERROR };
     }
 
     const now = Date.now();
     if (user.lockedUntil && user.lockedUntil > now) {
-      throw new ConvexError(
-        "LOCKED: Too many failed attempts. Please try again in 15 minutes."
-      );
+      return {
+        status: "error" as const,
+        message: "LOCKED: Too many failed attempts. Please try again in 15 minutes.",
+      };
     }
 
     const candidateHash = await hashAccessKey(rawKey, user.accessKeySalt);
@@ -211,11 +212,12 @@ export const loginWithAccessKey = mutation({
         metadata: { attempts: nextAttempts },
       });
 
-      throw new ConvexError(
-        shouldLock
+      return {
+        status: "error" as const,
+        message: shouldLock
           ? "LOCKED: Too many failed attempts. Account locked for 15 minutes."
-          : GENERIC_LOGIN_ERROR
-      );
+          : GENERIC_LOGIN_ERROR,
+      };
     }
 
     // Enforce district match for Regional Managers (never trust client-selected region)
@@ -224,9 +226,10 @@ export const loginWithAccessKey = mutation({
       args.regionId &&
       args.regionId !== user.regionId
     ) {
-      throw new ConvexError(
-        "FORBIDDEN: You are not authorized to access the selected district."
-      );
+      return {
+        status: "error" as const,
+        message: "FORBIDDEN: You are not authorized to access the selected district.",
+      };
     }
 
     const effectiveRegionId =

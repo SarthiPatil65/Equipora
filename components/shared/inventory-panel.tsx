@@ -157,7 +157,7 @@ export function InventoryPanel({
 
   const openAdd = () => {
     setFormRegionId(regionId ?? (regions?.[0]?._id ?? ""));
-    setFormProductId(productOptions[0]?._id ?? "");
+    setFormProductId("");
     setFormQty("50");
     setFormThreshold("15");
     setFormBatch("");
@@ -579,78 +579,125 @@ export function InventoryPanel({
               </div>
             )}
             <div className="space-y-1.5">
-              <Label htmlFor="invProduct">Product *</Label>
+              <Label htmlFor="invProduct">
+                1. Select Admin Master Product *
+              </Label>
               <select
                 id="invProduct"
                 value={formProductId}
-                onChange={(e) => setFormProductId(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground"
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setFormProductId(nextId);
+                  const existing = items.find(
+                    (it) =>
+                      it.productId === nextId &&
+                      it.regionId === (isSuperAdmin ? formRegionId : regionId)
+                  );
+                  if (existing) {
+                    setFormQty(String(existing.stockQty));
+                    setFormThreshold(String(existing.lowStockThreshold));
+                    setFormBatch(existing.batchNumber ?? "");
+                    setFormExpiry(existing.expiryDate ?? "");
+                  } else {
+                    setFormQty("50");
+                    setFormThreshold("15");
+                    setFormBatch("");
+                    setFormExpiry("");
+                  }
+                }}
+                disabled={productOptions.length === 0}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-70"
                 required
               >
-                <option value="">Select product...</option>
+                <option value="">
+                  {productOptions.length === 0
+                    ? "No Admin master products added yet"
+                    : "Choose a product from Admin catalogue..."}
+                </option>
                 {productOptions.map((p) => (
                   <option key={p._id} value={p._id}>
                     {p.name} ({p.sku})
                   </option>
                 ))}
               </select>
+              {productOptions.length === 0 && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Ask your Super Admin to add master products in{" "}
+                  <strong>Admin → Products</strong> first.
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="invQty">Stock Qty *</Label>
-                <Input
-                  id="invQty"
-                  type="number"
-                  min={0}
-                  className="font-mono"
-                  value={formQty}
-                  onChange={(e) => setFormQty(e.target.value)}
-                  required
-                />
+
+            {formProductId ? (
+              <div className="space-y-3.5 rounded-lg border border-border bg-muted/25 p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+                  2. Branch Stock, Batch &amp; Expiry Details
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="invQty">Stock Qty *</Label>
+                    <Input
+                      id="invQty"
+                      type="number"
+                      min={0}
+                      className="font-mono"
+                      value={formQty}
+                      onChange={(e) => setFormQty(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="invThresh">Low-Stock Alert Below</Label>
+                    <Input
+                      id="invThresh"
+                      type="number"
+                      min={0}
+                      className="font-mono"
+                      value={formThreshold}
+                      onChange={(e) => setFormThreshold(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="invBatch">Batch No. (FEFO)</Label>
+                    <Input
+                      id="invBatch"
+                      placeholder="e.g., B-2026-04A"
+                      className="font-mono"
+                      value={formBatch}
+                      onChange={(e) => setFormBatch(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="invExpiry">Expiry Date</Label>
+                    <Input
+                      id="invExpiry"
+                      type="date"
+                      value={formExpiry}
+                      onChange={(e) => setFormExpiry(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="invNote">Reason / Note</Label>
+                  <Input
+                    id="invNote"
+                    placeholder="e.g., Received shipment, physical audit..."
+                    value={formNote}
+                    onChange={(e) => setFormNote(e.target.value)}
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="invThresh">Low-Stock Alert Below</Label>
-                <Input
-                  id="invThresh"
-                  type="number"
-                  min={0}
-                  className="font-mono"
-                  value={formThreshold}
-                  onChange={(e) => setFormThreshold(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="invBatch">Batch No. (FEFO)</Label>
-                <Input
-                  id="invBatch"
-                  placeholder="e.g., B-2026-04A"
-                  className="font-mono"
-                  value={formBatch}
-                  onChange={(e) => setFormBatch(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="invExpiry">Expiry Date</Label>
-                <Input
-                  id="invExpiry"
-                  type="date"
-                  value={formExpiry}
-                  onChange={(e) => setFormExpiry(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invNote">Reason / Note</Label>
-              <Input
-                id="invNote"
-                placeholder="e.g., Received shipment, physical audit..."
-                value={formNote}
-                onChange={(e) => setFormNote(e.target.value)}
-              />
-            </div>
+            ) : (
+              productOptions.length > 0 && (
+                <p className="rounded-lg border border-dashed border-border bg-muted/20 px-3 py-4 text-center text-[11px] text-muted-foreground">
+                  Select an Admin master product above to enter stock quantity,
+                  batch number, and expiry date.
+                </p>
+              )
+            )}
             <DialogFooter>
               <Button
                 type="button"
@@ -659,7 +706,7 @@ export function InventoryPanel({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || !formProductId}>
                 {saving ? "Saving..." : "Save Stock"}
               </Button>
             </DialogFooter>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ChevronDown,
   ClipboardList,
@@ -12,6 +12,7 @@ import {
   Menu,
   Moon,
   Search,
+  Settings,
   ShieldCheck,
   Sun,
   X,
@@ -42,7 +43,13 @@ export function PublicHeader({
   const [accountOpen, setAccountOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const { theme, setTheme } = useTheme();
-  const { currentBuyer, logoutBuyer } = useEquipora();
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const { currentBuyer: rawBuyer, hydrated, logoutBuyer } = useEquipora();
+  const currentBuyer = mounted && hydrated ? rawBuyer : null;
   const { items, setDrawerOpen } = useShortlist();
   const liveBuyerStatus = useQuery(
     convexApi.buyers.getBuyerStatusByEmail,
@@ -196,7 +203,16 @@ export function PublicHeader({
                 )}
               >
                 <span className="relative flex size-6 items-center justify-center rounded-full bg-primary/12 text-[11px] font-semibold text-primary">
-                  {initials || "U"}
+                  {currentBuyer.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={currentBuyer.avatarUrl}
+                      alt={currentBuyer.fullName}
+                      className="size-full rounded-full object-cover"
+                    />
+                  ) : (
+                    initials || "U"
+                  )}
                   <span
                     className={cn(
                       "absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-card",
@@ -257,6 +273,20 @@ export function PublicHeader({
 
                   {/* Menu links */}
                   <div className="p-1.5">
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      onClick={() => setAccountOpen(false)}
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
+                        isActive("/profile")
+                          ? "bg-secondary text-primary"
+                          : "text-foreground hover:bg-muted"
+                      )}
+                    >
+                      <Settings className="size-3.5 text-muted-foreground" />
+                      <span>Profile Settings</span>
+                    </Link>
                     <Link
                       href="/my-enquiries"
                       role="menuitem"

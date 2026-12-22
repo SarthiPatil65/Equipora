@@ -9,12 +9,14 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as betterAuth from "../betterAuth.js";
 import type * as buyers from "../buyers.js";
 import type * as catalogues from "../catalogues.js";
 import type * as categories from "../categories.js";
 import type * as customers from "../customers.js";
 import type * as dashboard from "../dashboard.js";
 import type * as enquiries from "../enquiries.js";
+import type * as http from "../http.js";
 import type * as inventory from "../inventory.js";
 import type * as lib_authz from "../lib/authz.js";
 import type * as lib_security from "../lib/security.js";
@@ -22,6 +24,7 @@ import type * as migrations from "../migrations.js";
 import type * as products from "../products.js";
 import type * as quotes from "../quotes.js";
 import type * as regions from "../regions.js";
+import type * as seedCatalog from "../seedCatalog.js";
 import type * as users from "../users.js";
 
 import type {
@@ -32,12 +35,14 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  betterAuth: typeof betterAuth;
   buyers: typeof buyers;
   catalogues: typeof catalogues;
   categories: typeof categories;
   customers: typeof customers;
   dashboard: typeof dashboard;
   enquiries: typeof enquiries;
+  http: typeof http;
   inventory: typeof inventory;
   "lib/authz": typeof lib_authz;
   "lib/security": typeof lib_security;
@@ -45,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   quotes: typeof quotes;
   regions: typeof regions;
+  seedCatalog: typeof seedCatalog;
   users: typeof users;
 }>;
 
@@ -74,4 +80,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  betterAuth: import("@convex-dev/better-auth/_generated/component.js").ComponentApi<"betterAuth">;
+};

@@ -14,8 +14,9 @@ import {
   Sun,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useQuery } from "convex/react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { useEquipora } from "@/lib/store";
+import { convexApi } from "@/lib/convex-api";
 
 interface CommandItem {
   id: string;
@@ -35,7 +36,41 @@ export function CommandPalette({
 }) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const { products, categories, catalogues } = useEquipora();
+  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const productsRaw = useQuery(convexApi.products.listPublishedProducts, {});
+  const cataloguesRaw = useQuery(convexApi.catalogues.listCatalogues, {});
+  const categories = useMemo(
+    () =>
+      (categoriesRaw ?? []).map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+        visible: c.visible,
+      })),
+    [categoriesRaw]
+  );
+  const products = useMemo(
+    () =>
+      (productsRaw ?? []).map((p) => ({
+        id: p._id,
+        name: p.name,
+        slug: p.slug,
+        sku: p.sku,
+        moq: p.moq,
+        status: p.status,
+      })),
+    [productsRaw]
+  );
+  const catalogues = useMemo(
+    () =>
+      (cataloguesRaw ?? []).map((c) => ({
+        id: c._id,
+        title: c.title,
+        categoryLabel: c.categoryLabel,
+        fileSize: c.fileSize,
+      })),
+    [cataloguesRaw]
+  );
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 

@@ -1,7 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
@@ -23,23 +25,67 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { convexApi, type ConvexCategory, type ConvexProduct } from "@/lib/convex-api";
+import { getStoredSessionToken } from "@/lib/device";
 import { AVAILABLE_PRODUCT_IMAGES } from "@/lib/seed-data";
-import { useEquipora } from "@/lib/store";
 import type { Category } from "@/lib/types";
 import {
   categoryFormSchema,
   type CategoryFormValues,
 } from "@/lib/validators";
 
+function formatConvexError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  const match = raw.match(/ConvexError:\s*(.+?)(?:\s+at handler|\s+Called by client|$)/);
+  return match?.[1]?.trim() || raw || fallback;
+}
+
 export default function AdminCategoriesPage() {
-  const {
-    categories,
-    products,
-    addCategory,
-    updateCategory,
-    deleteCategory,
-    toggleCategoryVisibility,
-  } = useEquipora();
+  const sessionToken = getStoredSessionToken() ?? "";
+  const convexCategoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const convexProductsRaw = useQuery(
+    convexApi.products.listAllProducts,
+    sessionToken ? { sessionToken } : "skip"
+  );
+
+  const createCategory = useMutation(convexApi.categories.createCategory);
+  const updateCategory = useMutation(convexApi.categories.updateCategory);
+  const deleteCategory = useMutation(convexApi.categories.deleteCategory);
+  const toggleCategoryVisibility = useMutation(
+    convexApi.categories.toggleCategoryVisibility
+  );
+
+  const isLoading =
+    Boolean(sessionToken) &&
+    (convexCategoriesRaw === undefined || convexProductsRaw === undefined);
+
+  const categories = useMemo<Category[]>(
+    () =>
+      ((convexCategoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        image: c.image,
+        icon: c.icon,
+        visible: c.visible,
+        displayOrder: c.displayOrder,
+        updatedAt: new Date(c.updatedAt).toISOString(),
+      })),
+    [convexCategoriesRaw]
+  );
+
+  const products = useMemo(
+    () =>
+      ((convexProductsRaw ?? []) as ConvexProduct[]).map((p) => ({
+        id: p._id,
+        categoryId: p.categoryId,
+      })),
+    [convexProductsRaw]
+  );
 
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -91,15 +137,41 @@ export default function AdminCategoriesPage() {
     setModalOpen(true);
   };
 
-  const onSubmit = (values: CategoryFormValues) => {
-    if (editing) {
-      updateCategory(editing.id, values);
-      toast.success(`Updated category "${values.name}"`);
-    } else {
-      addCategory({ ...values, icon: "ShieldCheck" });
-      toast.success(`Added category "${values.name}"`);
+  const onSubmit = async (values: CategoryFormValues) => {
+    if (!sessionToken) {
+      toast.error("Please sign in again to save changes.");
+      return;
     }
-    setModalOpen(false);
+    try {
+      if (editing) {
+        await updateCategory({
+          sessionToken,
+          categoryId: editing.id,
+          name: values.name,
+          slug: values.slug,
+          description: values.description,
+          image: values.image,
+          displayOrder: values.displayOrder,
+          visible: values.visible,
+        });
+        toast.success(`Updated category "${values.name}"`);
+      } else {
+        await createCategory({
+          sessionToken,
+          name: values.name,
+          slug: values.slug,
+          description: values.description,
+          image: values.image,
+          icon: "ShieldCheck",
+          displayOrder: values.displayOrder,
+          visible: values.visible,
+        });
+        toast.success(`Added category "${values.name}"`);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not save category."));
+    }
   };
 
   const filtered = [...categories]
@@ -112,11 +184,15 @@ export default function AdminCategoriesPage() {
     })
     .sort((a, b) => a.displayOrder - b.displayOrder);
 
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    deleteCategory(deleteTarget.id);
-    toast.success(`Deleted "${deleteTarget.name}"`);
-    setDeleteTarget(null);
+  const confirmDelete = async () => {
+    if (!deleteTarget || !sessionToken) return;
+    try {
+      await deleteCategory({ sessionToken, categoryId: deleteTarget.id });
+      toast.success(`Deleted "${deleteTarget.name}"`);
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not delete category."));
+    }
   };
 
   const visibleVal = useWatch({ control, name: "visible" });
@@ -151,11 +227,24 @@ export default function AdminCategoriesPage() {
       </Card>
 
       {/* Category Blocks Grid */}
-      {filtered.length === 0 ? (
+      {isLoading ? (
+        <Card className="border border-border p-14 text-center shadow-xs ring-0">
+          <p className="text-sm text-muted-foreground">
+            Loading categories from Convex...
+          </p>
+        </Card>
+      ) : filtered.length === 0 ? (
         <Card className="border border-dashed border-border p-14 text-center shadow-xs ring-0">
           <p className="text-sm font-medium text-foreground">
-            No matching categories found.
+            {categories.length === 0
+              ? "No categories in the database yet."
+              : "No matching categories found."}
           </p>
+          {categories.length === 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Click &ldquo;Add Category&rdquo; to create your first division.
+            </p>
+          )}
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -166,51 +255,68 @@ export default function AdminCategoriesPage() {
                 key={cat.id}
                 className="card-calm group flex flex-col overflow-hidden"
               >
-                <div className="relative aspect-[16/10] overflow-hidden bg-muted/50">
-                  <Image
-                    src={cat.image}
-                    alt={cat.name}
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute left-3 top-3">
-                    <VisibilityBadge visible={cat.visible} />
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className="absolute right-3 top-3 border-border/70 bg-card/90 font-mono text-[10px] backdrop-blur-xs"
-                  >
-                    Order #{cat.displayOrder}
-                  </Badge>
-                </div>
-
-                <div className="flex flex-1 flex-col p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      /{cat.slug}
-                    </span>
-                    <span className="rounded-md bg-secondary px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
-                      {count} SKU{count === 1 ? "" : "s"}
-                    </span>
+                <Link
+                  href={`/admin/products?category=${encodeURIComponent(cat.id)}`}
+                  className="flex flex-1 flex-col"
+                >
+                  <div className="relative aspect-[16/10] overflow-hidden bg-muted/50">
+                    <Image
+                      src={cat.image}
+                      alt={cat.name}
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute left-3 top-3">
+                      <VisibilityBadge visible={cat.visible} />
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="absolute right-3 top-3 border-border/70 bg-card/90 font-mono text-[10px] backdrop-blur-xs"
+                    >
+                      Order #{cat.displayOrder}
+                    </Badge>
                   </div>
 
-                  <h3 className="mt-2 text-base font-semibold text-foreground">
-                    {cat.name}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 flex-1 text-xs leading-relaxed text-muted-foreground">
-                    {cat.description}
-                  </p>
+                  <div className="flex flex-1 flex-col p-4 pb-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        /{cat.slug}
+                      </span>
+                      <span className="rounded-md bg-secondary px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
+                        {count} SKU{count === 1 ? "" : "s"}
+                      </span>
+                    </div>
 
+                    <h3 className="mt-2 text-base font-semibold text-foreground transition-colors group-hover:text-primary">
+                      {cat.name}
+                    </h3>
+                    <p className="mt-1 line-clamp-2 flex-1 text-xs leading-relaxed text-muted-foreground">
+                      {cat.description}
+                    </p>
+                  </div>
+                </Link>
+
+                <div className="p-4 pt-0">
                   <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">
                     <div className="flex items-center gap-2">
                       <Switch
                         checked={cat.visible}
-                        onCheckedChange={() => {
-                          toggleCategoryVisibility(cat.id);
-                          toast.success(
-                            `${cat.name} is now ${cat.visible ? "hidden" : "visible"}`
-                          );
+                        onCheckedChange={async () => {
+                          if (!sessionToken) return;
+                          try {
+                            const res = await toggleCategoryVisibility({
+                              sessionToken,
+                              categoryId: cat.id,
+                            });
+                            toast.success(
+                              `${cat.name} is now ${res.visible ? "visible" : "hidden"}`
+                            );
+                          } catch (err) {
+                            toast.error(
+                              formatConvexError(err, "Could not update visibility.")
+                            );
+                          }
                         }}
                         aria-label={`Toggle visibility for ${cat.name}`}
                       />

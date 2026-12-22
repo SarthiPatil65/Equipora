@@ -96,6 +96,7 @@ export default defineSchema({
     role: v.optional(v.string()),
     email: v.string(),
     phone: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
     hasAccess: v.boolean(),
     createdAt: v.number(),
     updatedAt: v.number(),

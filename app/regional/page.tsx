@@ -68,7 +68,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { convexApi, type ConvexEnquiry } from "@/lib/convex-api";
 import { getStoredSessionToken, setStoredSessionToken } from "@/lib/device";
-import { useEquipora } from "@/lib/store";
 
 type RegionalTab =
   | "overview"
@@ -85,8 +84,6 @@ function RegionalDashboardInner() {
   const requestedRegionId = searchParams.get("region") || undefined;
   const sessionToken = getStoredSessionToken() ?? "";
 
-  const { products, categories, catalogues } = useEquipora();
-
   const session = useQuery(
     convexApi.auth.getCurrentSession,
     sessionToken ? { sessionToken } : "skip"
@@ -95,6 +92,28 @@ function RegionalDashboardInner() {
     convexApi.dashboard.getRegionalDashboardStats,
     sessionToken ? { sessionToken, regionId: requestedRegionId } : "skip"
   );
+  const activeRegionId =
+    stats?.region?._id ?? session?.user.regionId ?? requestedRegionId;
+  const branchInventoryRaw = useQuery(
+    convexApi.inventory.listBranchInventory,
+    sessionToken && activeRegionId
+      ? { sessionToken, regionId: activeRegionId }
+      : "skip"
+  );
+  const categoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const cataloguesRaw = useQuery(
+    convexApi.catalogues.listManageableCatalogues,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const branchInventory = useMemo(
+    () => branchInventoryRaw ?? [],
+    [branchInventoryRaw]
+  );
+  const categories = useMemo(() => categoriesRaw ?? [], [categoriesRaw]);
+  const catalogues = useMemo(() => cataloguesRaw ?? [], [cataloguesRaw]);
   const logout = useMutation(convexApi.auth.logout);
   const escalateEnquiry = useMutation(convexApi.enquiries.escalateEnquiryToAdmin);
   const createEscalation = useMutation(convexApi.enquiries.createManagerEscalation);
@@ -237,8 +256,8 @@ function RegionalDashboardInner() {
   };
 
   const outOfStockCount = useMemo(
-    () => products.filter((p) => p.outOfStock).length,
-    [products]
+    () => branchInventory.filter((i) => i.stockStatus === "out_of_stock").length,
+    [branchInventory]
   );
 
   // Charts data scoped to this region
@@ -371,7 +390,7 @@ function RegionalDashboardInner() {
   }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "inventory", label: "Inventory", icon: Package },
-    { key: "products", label: "Products", icon: Box, count: products.length },
+    { key: "products", label: "Products", icon: Box, count: branchInventory.length },
     {
       key: "categories",
       label: "Categories",
@@ -525,7 +544,7 @@ function RegionalDashboardInner() {
                   Products
                 </p>
                 <p className="mt-1 font-mono text-2xl font-semibold text-foreground">
-                  {products.length}
+                  {branchInventory.length}
                 </p>
                 <p className="text-[10px] text-amber-600 dark:text-amber-400">
                   {outOfStockCount} out of stock

@@ -43,19 +43,46 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { convexApi } from "@/lib/convex-api";
+import {
+  convexApi,
+  type ConvexCategory,
+  type ConvexEnquiry,
+  type ConvexProduct,
+} from "@/lib/convex-api";
 import { getStoredSessionToken } from "@/lib/device";
-import { SEED_MONTHLY_ANALYTICS } from "@/lib/seed-data";
-import { useEquipora } from "@/lib/store";
 
 type ViewMode = "overall" | "branches";
 
 export default function AdminDashboardPage() {
-  const { products, categories, enquiries } = useEquipora();
   const sessionToken = getStoredSessionToken() ?? "";
   const overview = useQuery(
     convexApi.dashboard.getSuperAdminOverview,
     sessionToken ? { sessionToken } : "skip"
+  );
+  const productsRaw = useQuery(
+    convexApi.products.listAllProducts,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const categoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const enquiriesRaw = useQuery(
+    convexApi.enquiries.listEscalatedEnquiries,
+    sessionToken ? { sessionToken } : "skip"
+  );
+
+  const products = useMemo(
+    () => (productsRaw ?? []) as ConvexProduct[],
+    [productsRaw]
+  );
+  const categories = useMemo(
+    () => (categoriesRaw ?? []) as ConvexCategory[],
+    [categoriesRaw]
+  );
+  const enquiries = useMemo(
+    () => (enquiriesRaw ?? []) as ConvexEnquiry[],
+    [enquiriesRaw]
   );
 
   const [viewMode, setViewMode] = useState<ViewMode>("overall");
@@ -129,12 +156,41 @@ export default function AdminDashboardPage() {
     [scopedBranches]
   );
 
-  const recentEnquiries = [...enquiries].slice(0, 5);
-  const recentProducts = [...products]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 4);
+  const monthlyAnalyticsData = useMemo(() => {
+    const now = new Date();
+    const buckets: Array<{ key: string; month: string; total: number; converted: number }> = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const month = d.toLocaleDateString("en-US", { month: "short" });
+      buckets.push({ key, month, total: 0, converted: 0 });
+    }
+    const bucketMap = new Map(buckets.map((b) => [b.key, b]));
+    for (const enq of enquiries) {
+      const d = new Date(enq.createdAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const b = bucketMap.get(key);
+      if (b) {
+        b.total += 1;
+        if (enq.status === "closed") b.converted += 1;
+      }
+    }
+    return buckets;
+  }, [enquiries]);
 
-  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+  const recentEnquiries = useMemo(() => [...enquiries].slice(0, 5), [enquiries]);
+  const recentProducts = useMemo(
+    () =>
+      [...products]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 4),
+    [products]
+  );
+
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((c) => [c._id, c.name])),
+    [categories]
+  );
 
   const overallKpis = [
     {
@@ -339,8 +395,13 @@ export default function AdminDashboardPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="h-72">
+                {enquiries.length === 0 ? (
+                  <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 text-xs text-muted-foreground">
+                    No escalated enquiries recorded yet
+                  </div>
+                ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={SEED_MONTHLY_ANALYTICS} barGap={6}>
+                  <BarChart data={monthlyAnalyticsData} barGap={6}>
                     <CartesianGrid
                       strokeDasharray="3 3"
                       vertical={false}
@@ -353,6 +414,7 @@ export default function AdminDashboardPage() {
                       tickLine={false}
                     />
                     <YAxis
+                      allowDecimals={false}
                       tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
                       axisLine={false}
                       tickLine={false}
@@ -373,12 +435,13 @@ export default function AdminDashboardPage() {
                     />
                     <Bar
                       dataKey="converted"
-                      name="Converted"
+                      name="Completed"
                       fill="#2563eb"
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
                 </ResponsiveContainer>
+                )}
               </CardContent>
             </Card>
 
@@ -389,6 +452,11 @@ export default function AdminDashboardPage() {
               </CardHeader>
               <CardContent className="flex flex-col items-center">
                 <div className="h-48 w-full">
+                  {enquiries.length === 0 ? (
+                    <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 text-xs text-muted-foreground">
+                      No enquiries recorded yet
+                    </div>
+                  ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -413,6 +481,7 @@ export default function AdminDashboardPage() {
                       />
                     </PieChart>
                   </ResponsiveContainer>
+                  )}
                 </div>
                 <div className="mt-2 grid w-full grid-cols-3 gap-2 border-t border-border pt-3 text-center text-xs">
                   {statusChartData.map((item) => (
@@ -787,25 +856,36 @@ export default function AdminDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {recentEnquiries.map((enq) => (
-                    <tr key={enq.id} className="hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium text-foreground">
-                        {enq.organisation}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {enq.fullName}
-                      </td>
-                      <td className="px-4 py-3">
-                        <EnquiryStatusBadge status={enq.status} />
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-muted-foreground">
-                        {new Date(enq.createdAt).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                        })}
+                  {recentEnquiries.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-8 text-center text-xs text-muted-foreground"
+                      >
+                        No escalated enquiries yet.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    recentEnquiries.map((enq) => (
+                      <tr key={enq._id} className="hover:bg-muted/30">
+                        <td className="px-4 py-3 font-medium text-foreground">
+                          {enq.organisation}
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {enq.fullName}
+                        </td>
+                        <td className="px-4 py-3">
+                          <EnquiryStatusBadge status={enq.status} />
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-muted-foreground">
+                          {new Date(enq.createdAt).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -827,12 +907,17 @@ export default function AdminDashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="divide-y divide-border p-0">
-            {recentProducts.map((prod) => (
-              <Link
-                key={prod.id}
-                href={`/admin/products/${prod.id}/edit`}
-                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
-              >
+            {recentProducts.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+                No products in Convex yet.
+              </div>
+            ) : (
+              recentProducts.map((prod) => (
+                <Link
+                  key={prod._id}
+                  href={`/admin/products/${prod._id}/edit`}
+                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/30"
+                >
                 <div className="relative size-11 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
                   <Image
                     src={prod.images[0] || "/images/sterile-storage-hero.jpg"}
@@ -853,7 +938,8 @@ export default function AdminDashboardPage() {
                 </div>
                 <ProductStatusBadge status={prod.status} />
               </Link>
-            ))}
+            ))
+            )}
           </CardContent>
         </Card>
       </div>

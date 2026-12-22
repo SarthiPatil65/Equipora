@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import {
   BookOpen,
   Box,
@@ -14,7 +15,6 @@ import {
   Mail,
   Menu,
   Moon,
-  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -27,6 +27,8 @@ import { cn } from "cn";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { convexApi } from "@/lib/convex-api";
+import { getStoredSessionToken, setStoredSessionToken } from "@/lib/device";
 import { useEquipora } from "@/lib/store";
 
 const NAV_ITEMS = [
@@ -34,7 +36,6 @@ const NAV_ITEMS = [
   { href: "/admin/products", label: "Products", icon: Box },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },
   { href: "/admin/catalogues", label: "Catalogues", icon: BookOpen },
-  { href: "/admin/inventory", label: "Inventory", icon: Package },
   { href: "/admin/enquiries", label: "Emergency Enquiries", icon: Mail },
   { href: "/admin/regions", label: "Regions", icon: Globe2 },
   { href: "/admin/managers", label: "Managers", icon: UserCog },
@@ -50,7 +51,6 @@ function getPageTitle(pathname: string) {
   if (pathname.startsWith("/admin/products")) return "Products";
   if (pathname.startsWith("/admin/categories")) return "Categories";
   if (pathname.startsWith("/admin/catalogues")) return "Catalogues";
-  if (pathname.startsWith("/admin/inventory")) return "Inventory";
   if (pathname.startsWith("/admin/enquiries")) return "Emergency Enquiries";
   if (pathname.startsWith("/admin/regions")) return "Regions";
   if (pathname.startsWith("/admin/managers")) return "Managers";
@@ -62,22 +62,33 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const { hydrated, isAuthenticated, adminProfile, enquiries, logoutAdmin } =
-    useEquipora();
+  const { hydrated, logoutAdmin } = useEquipora();
+  const sessionToken = hydrated ? (getStoredSessionToken() ?? "") : "";
+  const sessionData = useQuery(
+    convexApi.auth.getCurrentSession,
+    hydrated && sessionToken ? { sessionToken } : "skip"
+  );
+  const logoutMutation = useMutation(convexApi.auth.logout);
+  const escalatedEnquiries = useQuery(
+    convexApi.enquiries.listEscalatedEnquiries,
+    hydrated && sessionToken && sessionData?.user ? { sessionToken } : "skip"
+  );
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const newEnquiryCount = enquiries.filter((e) => e.status === "new").length;
+  const newEnquiryCount = (escalatedEnquiries ?? []).filter(
+    (e) => e.status === "new"
+  ).length;
 
-  // Protect admin routes from unauthenticated access
+  // Protect admin routes using the real Convex session token
   useEffect(() => {
-    if (hydrated && !isAuthenticated) {
+    if (hydrated && !sessionToken) {
       router.replace("/admin/login");
     }
-  }, [hydrated, isAuthenticated, router]);
+  }, [hydrated, sessionToken, router]);
 
   // Close profile dropdown on outside click
   useEffect(() => {
@@ -90,19 +101,31 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
-  if (!hydrated || !isAuthenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-6">
-          <Skeleton className="h-6 w-36" />
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-9 w-full" />
-        </div>
-      </div>
-    );
-  }
+  const ready = hydrated && Boolean(sessionToken) && Boolean(sessionData?.user);
 
-  const handleLogout = () => {
+  const displayName = sessionData?.user?.fullName ?? "Super Admin";
+  const displayRole =
+    sessionData?.user?.role === "super_admin"
+      ? "Super Admin"
+      : sessionData?.user?.role === "regional_manager"
+        ? "Regional Manager"
+        : "Admin";
+  const displayInitials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("") || "SA";
+
+  const handleLogout = async () => {
+    if (sessionToken) {
+      try {
+        await logoutMutation({ sessionToken });
+      } catch {
+        // Proceed clearing local session regardless
+      }
+    }
+    setStoredSessionToken(null);
     logoutAdmin();
     router.replace("/admin/login");
   };
@@ -149,7 +172,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <>
+      {!ready && (
+        <div className="flex min-h-screen items-center justify-center bg-background p-6">
+          <div className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-6">
+            <Skeleton className="h-6 w-36" />
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        </div>
+      )}
+      <div
+        className={cn("min-h-screen bg-background", ready ? "flex" : "hidden")}
+        aria-hidden={!ready}
+      >
       {/* Desktop collapsible sidebar */}
       <aside
         className={cn(
@@ -282,14 +318,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 className="flex items-center gap-2.5 rounded-lg border border-transparent px-2 py-1 text-left transition-colors hover:border-border hover:bg-muted/60"
               >
                 <span className="flex size-8 items-center justify-center rounded-full bg-secondary font-mono text-xs font-semibold text-primary">
-                  {adminProfile.initials}
+                  {displayInitials}
                 </span>
                 <span className="hidden flex-col leading-tight sm:flex">
                   <span className="text-xs font-medium text-foreground">
-                    {adminProfile.name}
+                    {displayName}
                   </span>
                   <span className="text-[11px] text-muted-foreground">
-                    {adminProfile.role}
+                    {displayRole}
                   </span>
                 </span>
                 <ChevronDown className="hidden size-3.5 text-muted-foreground sm:block" />
@@ -322,5 +358,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
+    </>
   );
 }

@@ -3,14 +3,19 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowLeft,
   CheckCircle2,
+  Link2,
   Plus,
   Save,
   Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,13 +24,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { convexApi, type ConvexCategory } from "@/lib/convex-api";
+import { getStoredSessionToken } from "@/lib/device";
 import { AVAILABLE_PRODUCT_IMAGES } from "@/lib/seed-data";
-import { useEquipora } from "@/lib/store";
 import type { Product } from "@/lib/types";
 import {
   productFormSchema,
   type ProductFormValues,
 } from "@/lib/validators";
+
+function formatConvexError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  const match = raw.match(/ConvexError:\s*(.+?)(?:\s+at handler|\s+Called by client|$)/);
+  return match?.[1]?.trim() || raw || fallback;
+}
 
 interface ProductEditorFormProps {
   existingProduct?: Product;
@@ -33,7 +45,23 @@ interface ProductEditorFormProps {
 
 export function ProductEditorForm({ existingProduct }: ProductEditorFormProps) {
   const router = useRouter();
-  const { categories, addProduct, updateProduct } = useEquipora();
+  const sessionToken = getStoredSessionToken() ?? "";
+  const convexCategoriesRaw = useQuery(
+    convexApi.categories.listAllCategories,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const createProduct = useMutation(convexApi.products.createProduct);
+  const updateProduct = useMutation(convexApi.products.updateProduct);
+
+  const categories = useMemo(
+    () =>
+      ((convexCategoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+      })),
+    [convexCategoriesRaw]
+  );
 
   const {
     register,
@@ -83,8 +111,146 @@ export function ProductEditorForm({ existingProduct }: ProductEditorFormProps) {
   });
 
   const selectedImages = useWatch({ control, name: "images" });
+  const selectedCategoryId = useWatch({ control, name: "categoryId" });
   const statusVal = useWatch({ control, name: "status" });
   const featuredVal = useWatch({ control, name: "featured" });
+
+  // Once Convex categories load for a new product, default to the first category
+  useEffect(() => {
+    if (!existingProduct && !selectedCategoryId && categories.length > 0) {
+      setValue("categoryId", categories[0].id);
+    }
+  }, [existingProduct, selectedCategoryId, categories, setValue]);
+
+  const CUSTOM_GALLERY_KEY = "equipora_custom_gallery_v1";
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const builtInPaths = new Set(AVAILABLE_PRODUCT_IMAGES.map((img) => img.path));
+  const [customImages, setCustomImages] = useState<Array<{ path: string; label: string }>>(() => {
+    const existing = existingProduct?.images ?? [];
+    return existing
+      .filter((p) => !builtInPaths.has(p))
+      .map((path, i) => ({ path, label: `Custom photo ${i + 1}` }));
+  });
+
+  // Restore saved custom gallery photos after mount so they survive page refresh
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const raw = window.localStorage.getItem(CUSTOM_GALLERY_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw) as Array<{ path: string; label: string }>;
+        if (!Array.isArray(saved) || saved.length === 0) return;
+        setCustomImages((prev) => {
+          const seen = new Set(prev.map((img) => img.path));
+          const merged = [...prev];
+          for (const item of saved) {
+            if (item?.path && !seen.has(item.path)) {
+              merged.push({ path: item.path, label: item.label || "Custom photo" });
+              seen.add(item.path);
+            }
+          }
+          return merged;
+        });
+      } catch {
+        // Ignore storage read errors
+      }
+    });
+  }, []);
+
+  const persistCustomImages = (next: Array<{ path: string; label: string }>) => {
+    try {
+      window.localStorage.setItem(CUSTOM_GALLERY_KEY, JSON.stringify(next));
+    } catch {
+      toast.error(
+        "Browser storage is full — please remove older large photos or use a smaller image."
+      );
+    }
+  };
+
+  const allGalleryImages = [...AVAILABLE_PRODUCT_IMAGES, ...customImages];
+
+  const handleUploadFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    files.forEach((file) => {
+      if (!file.type.startsWith("image/")) {
+        toast.error(`"${file.name}" is not a valid image file.`);
+        return;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        toast.error(`"${file.name}" is over 2 MB. Please choose a smaller image.`);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : null;
+        if (!result) return;
+        setCustomImages((prev) => {
+          if (prev.some((img) => img.path === result)) return prev;
+          const next = [...prev, { path: result, label: file.name }];
+          persistCustomImages(next);
+          return next;
+        });
+        const current = selectedImages ?? [];
+        if (!current.includes(result)) {
+          setValue("images", [...current, result], { shouldValidate: true });
+        }
+        toast.success(`Added "${file.name}" to gallery`);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = "";
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) return;
+    if (
+      !trimmed.startsWith("https://") &&
+      !trimmed.startsWith("http://") &&
+      !trimmed.startsWith("/")
+    ) {
+      toast.error("Please enter a valid http(s):// or /images/... URL.");
+      return;
+    }
+    if (!allGalleryImages.some((img) => img.path === trimmed)) {
+      setCustomImages((prev) => {
+        const next = [...prev, { path: trimmed, label: "Added image URL" }];
+        persistCustomImages(next);
+        return next;
+      });
+    }
+    const current = selectedImages ?? [];
+    if (!current.includes(trimmed)) {
+      setValue("images", [...current, trimmed], { shouldValidate: true });
+    }
+    setImageUrlInput("");
+    toast.success("Photo added to gallery");
+  };
+
+  const handleRemoveCustomImage = (path: string) => {
+    const current = selectedImages ?? [];
+    if (current.includes(path) && current.length === 1) {
+      toast.error("Select another image before removing the last selected photo.");
+      return;
+    }
+    setCustomImages((prev) => {
+      const next = prev.filter((img) => img.path !== path);
+      persistCustomImages(next);
+      return next;
+    });
+    if (current.includes(path)) {
+      setValue(
+        "images",
+        current.filter((p) => p !== path),
+        { shouldValidate: true }
+      );
+    }
+  };
 
   const toggleImage = (path: string) => {
     const current = selectedImages ?? [];
@@ -110,37 +276,58 @@ export function ProductEditorForm({ existingProduct }: ProductEditorFormProps) {
   };
 
   const onSubmit = async (values: ProductFormValues) => {
-    const category = categories.find((c) => c.id === values.categoryId);
+    if (!sessionToken) {
+      toast.error("Please sign in again to save changes.");
+      return;
+    }
     const badges = (values.complianceBadges ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const payload = {
-      name: values.name,
-      slug: values.slug,
-      sku: values.sku.toUpperCase(),
-      categoryId: values.categoryId,
-      categorySlug: category?.slug ?? "general",
-      shortDescription: values.shortDescription,
-      description: values.description,
-      images: values.images,
-      specifications: values.specifications,
-      complianceBadges: badges,
-      moq: values.moq,
-      leadTime: values.leadTime,
-      status: values.status,
-      featured: values.featured,
-    };
-
-    if (existingProduct) {
-      updateProduct(existingProduct.id, payload);
-      toast.success(`Updated ${payload.sku}`);
-    } else {
-      addProduct(payload);
-      toast.success(`Created ${payload.sku}`);
+    try {
+      if (existingProduct) {
+        await updateProduct({
+          sessionToken,
+          productId: existingProduct.id,
+          name: values.name,
+          slug: values.slug,
+          sku: values.sku.toUpperCase(),
+          categoryId: values.categoryId,
+          shortDescription: values.shortDescription,
+          description: values.description,
+          images: values.images,
+          specifications: values.specifications,
+          complianceBadges: badges,
+          moq: values.moq,
+          leadTime: values.leadTime,
+          status: values.status,
+          featured: values.featured,
+        });
+        toast.success(`Updated ${values.sku.toUpperCase()}`);
+      } else {
+        await createProduct({
+          sessionToken,
+          name: values.name,
+          slug: values.slug,
+          sku: values.sku.toUpperCase(),
+          categoryId: values.categoryId,
+          shortDescription: values.shortDescription,
+          description: values.description,
+          images: values.images,
+          specifications: values.specifications,
+          complianceBadges: badges,
+          moq: values.moq,
+          leadTime: values.leadTime,
+          status: values.status,
+          featured: values.featured,
+        });
+        toast.success(`Created ${values.sku.toUpperCase()}`);
+      }
+      router.push("/admin/products");
+    } catch (err) {
+      toast.error(formatConvexError(err, "Could not save product."));
     }
-    router.push("/admin/products");
   };
 
   return (
@@ -259,47 +446,127 @@ export function ProductEditorForm({ existingProduct }: ProductEditorFormProps) {
 
           {/* Image manager */}
           <Card className="border border-border shadow-xs ring-0">
-            <CardHeader>
+            <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="text-base">Product Image Gallery</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleUploadFiles}
+                  className="hidden"
+                  aria-label="Upload product photo"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload className="size-3.5" />
+                  Upload Photo
+                </Button>
+              </div>
             </CardHeader>
-            <CardContent>
-              <p className="mb-3 text-xs text-muted-foreground">
-                Select one or more verified media assets (first selected image is
-                used as the primary thumbnail).
+            <CardContent className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                Select one or more photos or upload your own (first selected image
+                is used as the primary thumbnail).
               </p>
+
+              {/* Add image by URL */}
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddImageUrl();
+                      }
+                    }}
+                    placeholder="Or paste an image URL (https://... or /images/...)"
+                    className="h-9 pl-8 text-xs"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-9 px-3 text-xs"
+                  onClick={handleAddImageUrl}
+                >
+                  <Plus className="size-3.5" />
+                  Add
+                </Button>
+              </div>
+
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {AVAILABLE_PRODUCT_IMAGES.map((img) => {
+                {allGalleryImages.map((img) => {
                   const selectedIdx = selectedImages.indexOf(img.path);
                   const active = selectedIdx !== -1;
+                  const isCustom = !builtInPaths.has(img.path);
                   return (
-                    <button
+                    <div
                       key={img.path}
-                      type="button"
-                      onClick={() => toggleImage(img.path)}
                       className={`group relative aspect-[4/3] overflow-hidden rounded-lg border transition-all ${
                         active
                           ? "border-primary ring-2 ring-primary/30"
                           : "border-border opacity-75 hover:opacity-100"
                       }`}
                     >
-                      <Image
-                        src={img.path}
-                        alt={img.label}
-                        fill
-                        sizes="120px"
-                        className="object-cover"
-                      />
-                      {active && (
-                        <span className="absolute right-1.5 top-1.5 rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-foreground">
-                          {selectedIdx === 0 ? "Primary" : `#${selectedIdx + 1}`}
-                        </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleImage(img.path)}
+                        className="relative block size-full"
+                        aria-label={`Select ${img.label}`}
+                      >
+                        <Image
+                          src={img.path}
+                          alt={img.label}
+                          fill
+                          unoptimized={isCustom}
+                          sizes="120px"
+                          className="object-cover"
+                        />
+                        {active && (
+                          <span className="absolute right-1.5 top-1.5 rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-foreground">
+                            {selectedIdx === 0 ? "Primary" : `#${selectedIdx + 1}`}
+                          </span>
+                        )}
+                      </button>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveCustomImage(img.path);
+                          }}
+                          aria-label={`Remove ${img.label}`}
+                          className="absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity hover:bg-destructive group-hover:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
+                {/* Quick upload tile */}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-muted/30 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/60 hover:text-primary"
+                >
+                  <Plus className="size-4" />
+                  <span className="text-[11px] font-medium">Add Photo</span>
+                </button>
               </div>
               {errors.images && (
-                <p className="mt-2 text-xs text-destructive">
+                <p className="text-xs text-destructive">
                   {errors.images.message}
                 </p>
               )}

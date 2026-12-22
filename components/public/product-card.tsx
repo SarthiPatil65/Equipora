@@ -43,7 +43,7 @@ export function ProductCard({ product, categoryName }: ProductCardProps) {
 
   return (
     <>
-      <article className="group card-calm flex flex-col overflow-hidden">
+      <article className="group card-calm flex h-full flex-col overflow-hidden">
         <div className="relative aspect-[4/3] overflow-hidden bg-muted/50">
           <Link href={`/products/${product.slug}`} className="block h-full w-full">
             <Image

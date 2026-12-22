@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import {
   ArrowRight,
@@ -34,8 +34,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { convexApi } from "@/lib/convex-api";
-import { useEquipora } from "@/lib/store";
+import { convexApi, type ConvexCategory, type ConvexProduct } from "@/lib/convex-api";
+import type { Category, Product } from "@/lib/types";
 
 const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Syringe,
@@ -81,8 +81,49 @@ const WHY_CHOOSE_US = [
 
 export default function HomePage() {
   const router = useRouter();
-  const { categories, products } = useEquipora();
   const publicRegions = useQuery(convexApi.auth.listPublicActiveRegions, {});
+  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const productsRaw = useQuery(convexApi.products.listPublishedProducts, {
+    includeAllMaster: true,
+  });
+  const categories = useMemo<Category[]>(
+    () =>
+      ((categoriesRaw ?? []) as ConvexCategory[]).map((c) => ({
+        id: c._id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        image: c.image,
+        icon: c.icon,
+        visible: c.visible,
+        displayOrder: c.displayOrder,
+        updatedAt: new Date(c.updatedAt).toISOString(),
+      })),
+    [categoriesRaw]
+  );
+  const products = useMemo<Product[]>(() => {
+    const slugById = new Map(categories.map((c) => [c.id, c.slug]));
+    return ((productsRaw ?? []) as ConvexProduct[]).map((p) => ({
+      id: p._id,
+      sku: p.sku,
+      name: p.name,
+      slug: p.slug,
+      categoryId: p.categoryId,
+      categorySlug: slugById.get(p.categoryId) ?? "",
+      shortDescription: p.shortDescription,
+      description: p.description,
+      images: p.images,
+      specifications: p.specifications,
+      complianceBadges: p.complianceBadges,
+      moq: p.moq,
+      leadTime: p.leadTime,
+      status: p.status,
+      outOfStock: p.outOfStock,
+      featured: p.featured,
+      createdAt: new Date(p.createdAt).toISOString(),
+      updatedAt: new Date(p.updatedAt).toISOString(),
+    }));
+  }, [productsRaw, categories]);
   const topRegions = (publicRegions ?? []).slice(0, 3);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategorySlug, setActiveCategorySlug] = useState<string | null>(null);
@@ -276,24 +317,24 @@ export default function HomePage() {
               </Link>
             </div>
 
-            {/* Gentle key metrics */}
+            {/* Live catalogue metrics */}
             <dl className="mt-9 grid max-w-lg grid-cols-3 gap-4 border-t border-border/70 pt-6">
               <div>
-                <dt className="text-xs text-muted-foreground">Hospital Partners</dt>
+                <dt className="text-xs text-muted-foreground">Categories</dt>
                 <dd className="mt-0.5 font-mono text-xl font-semibold text-foreground">
-                  <AnimatedCounter end={500} suffix="+" />
+                  <AnimatedCounter end={visibleCategories.length} />
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">On-Time Dispatch</dt>
+                <dt className="text-xs text-muted-foreground">Published Products</dt>
                 <dd className="mt-0.5 font-mono text-xl font-semibold text-foreground">
-                  <AnimatedCounter end={98.4} decimals={1} suffix="%" />
+                  <AnimatedCounter end={publishedProducts.length} />
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Quote SLA</dt>
+                <dt className="text-xs text-muted-foreground">Active Regions</dt>
                 <dd className="mt-0.5 font-mono text-xl font-semibold text-foreground">
-                  <AnimatedCounter end={24} prefix="< " suffix="h" />
+                  <AnimatedCounter end={(publicRegions ?? []).length} />
                 </dd>
               </div>
             </dl>
@@ -476,9 +517,14 @@ export default function HomePage() {
             </Link>
           </div>
 
+          {featuredProducts.length === 0 ? (
+            <div className="mt-8 rounded-xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
+              No featured products published yet. Products added in the Admin Console will appear here.
+            </div>
+          ) : (
           <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {featuredProducts.map((product, idx) => (
-              <Reveal key={product.id} delayMs={idx * 75} variant="up">
+              <Reveal key={product.id} delayMs={idx * 75} variant="up" className="h-full">
                 <ProductCard
                   product={product}
                   categoryName={categoryNameById.get(product.categoryId)}
@@ -486,6 +532,7 @@ export default function HomePage() {
               </Reveal>
             ))}
           </div>
+          )}
         </div>
       </section>
 

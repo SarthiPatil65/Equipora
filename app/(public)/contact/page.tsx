@@ -29,7 +29,13 @@ import {
 
 function ContactFormInner() {
   const searchParams = useSearchParams();
-  const { categories, currentBuyer, submitEnquiry } = useEquipora();
+  const { currentBuyer, submitEnquiry } = useEquipora();
+  const categoriesRaw = useQuery(convexApi.categories.listPublicCategories, {});
+  const categories = (categoriesRaw ?? []).map((c) => ({
+    id: c._id,
+    slug: c.slug,
+    name: c.name,
+  }));
   const activeRegions = useQuery(convexApi.auth.listPublicActiveRegions, {});
   const submitPublicEnquiry = useMutation(
     convexApi.enquiries.submitPublicEnquiry

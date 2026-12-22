@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import {
   assertRegionOwnership,
   requireSession,
+  requireSuperAdmin,
   resolveAuthorizedRegionId,
   writeAuditLog,
 } from "./lib/authz";
@@ -16,6 +17,7 @@ export const listPublishedProducts = query({
   args: {
     categoryId: v.optional(v.id("categories")),
     regionId: v.optional(v.id("regions")),
+    includeAllMaster: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const products = args.categoryId
@@ -28,10 +30,33 @@ export const listPublishedProducts = query({
           .withIndex("by_status", (q) => q.eq("status", "published"))
           .take(300);
 
+    if (args.includeAllMaster) {
+      return products
+        .filter((p) => {
+          if (p.status !== "published") return false;
+          if (!p.regionId) return true;
+          return Boolean(args.regionId && p.regionId === args.regionId);
+        })
+        .sort((a, b) => Number(b.featured) - Number(a.featured));
+    }
+
+    const inventoryRows = args.regionId
+      ? await ctx.db
+          .query("branchInventory")
+          .withIndex("by_region", (q) => q.eq("regionId", args.regionId!))
+          .take(500)
+      : await ctx.db.query("branchInventory").take(500);
+
+    const postedProductIds = new Set(inventoryRows.map((row) => row.productId));
+    if (postedProductIds.size === 0) {
+      return [];
+    }
+
     return products
       .filter((p) => {
         if (p.status !== "published") return false;
-        if (!p.regionId) return true; // Global product
+        if (!postedProductIds.has(p._id)) return false;
+        if (!p.regionId) return true;
         return Boolean(args.regionId && p.regionId === args.regionId);
       })
       .sort((a, b) => Number(b.featured) - Number(a.featured));
@@ -50,12 +75,24 @@ export const getProductBySlug = query({
       .collect();
 
     const published = matches.filter((p) => p.status === "published");
-    if (args.regionId) {
-      const regionMatch = published.find((p) => p.regionId === args.regionId);
-      if (regionMatch) return regionMatch;
+    for (const candidate of published) {
+      const inv = args.regionId
+        ? await ctx.db
+            .query("branchInventory")
+            .withIndex("by_region_product", (q) =>
+              q.eq("regionId", args.regionId!).eq("productId", candidate._id)
+            )
+            .first()
+        : await ctx.db
+            .query("branchInventory")
+            .withIndex("by_product", (q) => q.eq("productId", candidate._id))
+            .first();
+      if (inv) {
+        return candidate;
+      }
     }
 
-    return published.find((p) => !p.regionId) ?? null;
+    return null;
   },
 });
 

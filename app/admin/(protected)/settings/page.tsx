@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTheme } from "next-themes";
-import { LogOut, Moon, RotateCcw, Save, Shield, Sun } from "lucide-react";
+import { LogOut, Moon, Save, Shield, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +25,7 @@ import {
 export default function AdminSettingsPage() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const { adminProfile, updateAdminProfile, logoutAdmin, resetDemoData } =
+  const { adminProfile, updateAdminProfile, logoutAdmin } =
     useEquipora();
 
   const {
@@ -52,11 +52,6 @@ export default function AdminSettingsPage() {
     router.replace("/admin/login");
   };
 
-  const handleReset = () => {
-    resetDemoData();
-    toast.success("Preview workspace restored to default seed data");
-  };
-
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
@@ -78,11 +73,12 @@ export default function AdminSettingsPage() {
             <div>
               <CardTitle className="text-base">Admin Profile</CardTitle>
               <CardDescription>
-                Last signed in{" "}
-                {new Date(adminProfile.lastLoginAt).toLocaleString("en-US", {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+                {adminProfile.lastLoginAt
+                  ? `Last signed in ${new Date(adminProfile.lastLoginAt).toLocaleString("en-US", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}`
+                  : "Manage your administrator details"}
               </CardDescription>
             </div>
           </div>
@@ -171,11 +167,7 @@ export default function AdminSettingsPage() {
             Auth actions are abstracted for drop-in Better Auth &amp; Convex integration.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <Button type="button" variant="outline" onClick={handleReset}>
-            <RotateCcw className="size-4" />
-            Reset Demo Data
-          </Button>
+        <CardContent className="flex flex-wrap items-center justify-end gap-3">
           <Button
             type="button"
             variant="destructive"

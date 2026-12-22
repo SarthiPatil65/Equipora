@@ -19,7 +19,7 @@ export function AnimatedCounter({
 }: AnimatedCounterProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const [value, setValue] = useState(0);
-  const startedRef = useRef(false);
+  const [inView, setInView] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -27,20 +27,9 @@ export function AnimatedCounter({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting && !startedRef.current) {
-          startedRef.current = true;
-          const startTime = performance.now();
-          const tick = (now: number) => {
-            const progress = Math.min(1, (now - startTime) / durationMs);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            setValue(end * eased);
-            if (progress < 1) {
-              requestAnimationFrame(tick);
-            } else {
-              setValue(end);
-            }
-          };
-          requestAnimationFrame(tick);
+        if (entries[0]?.isIntersecting) {
+          setInView(true);
+          observer.disconnect();
         }
       },
       { threshold: 0.3 }
@@ -48,12 +37,33 @@ export function AnimatedCounter({
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [end, durationMs]);
+  }, []);
+
+  useEffect(() => {
+    if (!inView || end === 0) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setValue(end * eased);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setValue(end);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [inView, end, durationMs]);
+
+  const displayValue = end === 0 ? 0 : value;
 
   return (
     <span ref={ref}>
       {prefix}
-      {value.toFixed(decimals)}
+      {displayValue.toFixed(decimals)}
       {suffix}
     </span>
   );
