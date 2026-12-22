@@ -8,13 +8,45 @@
  * @module
  */
 
+import type * as auth from "../auth.js";
+import type * as buyers from "../buyers.js";
+import type * as catalogues from "../catalogues.js";
+import type * as categories from "../categories.js";
+import type * as customers from "../customers.js";
+import type * as dashboard from "../dashboard.js";
+import type * as enquiries from "../enquiries.js";
+import type * as inventory from "../inventory.js";
+import type * as lib_authz from "../lib/authz.js";
+import type * as lib_security from "../lib/security.js";
+import type * as migrations from "../migrations.js";
+import type * as products from "../products.js";
+import type * as quotes from "../quotes.js";
+import type * as regions from "../regions.js";
+import type * as users from "../users.js";
+
 import type {
   ApiFromModules,
   FilterApi,
   FunctionReference,
 } from "convex/server";
 
-declare const fullApi: ApiFromModules<{}>;
+declare const fullApi: ApiFromModules<{
+  auth: typeof auth;
+  buyers: typeof buyers;
+  catalogues: typeof catalogues;
+  categories: typeof categories;
+  customers: typeof customers;
+  dashboard: typeof dashboard;
+  enquiries: typeof enquiries;
+  inventory: typeof inventory;
+  "lib/authz": typeof lib_authz;
+  "lib/security": typeof lib_security;
+  migrations: typeof migrations;
+  products: typeof products;
+  quotes: typeof quotes;
+  regions: typeof regions;
+  users: typeof users;
+}>;
 
 /**
  * A utility for referencing Convex functions in your app's public API.
