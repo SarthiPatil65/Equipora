@@ -13,6 +13,12 @@ import { getStoredSessionToken } from "@/lib/device";
 
 export default function AdminManagersPage() {
   const sessionToken = getStoredSessionToken() ?? "";
+  const sessionData = useQuery(
+    convexApi.auth.getCurrentSession,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const isSuperAdmin = sessionData?.user?.role === "super_admin";
+
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const [regionOverride, setRegionOverride] = useState<Record<string, string>>({});
 
@@ -22,7 +28,7 @@ export default function AdminManagersPage() {
   );
   const managers = useQuery(
     convexApi.users.listManagers,
-    sessionToken ? { sessionToken } : "skip"
+    sessionToken && isSuperAdmin ? { sessionToken } : "skip"
   );
 
   const approveAccess = useMutation(convexApi.users.approveManagerAccess);

@@ -36,4 +36,21 @@ test.describe("Equipora smoke tests", () => {
     const body = await pdfRes.body();
     expect(body.byteLength).toBeGreaterThan(1000);
   });
+
+  test("no horizontal overflow on mobile and laptop viewports", async ({ page }) => {
+    const viewports = [
+      { width: 390, height: 844 }, // Mobile
+      { width: 1280, height: 800 }, // Laptop
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      for (const route of ["/", "/catalogues", "/login", "/admin/login"]) {
+        await page.goto(route);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+        );
+        expect(overflow, `Overflow on ${route} at ${vp.width}x${vp.height}`).toBe(false);
+      }
+    }
+  });
 });

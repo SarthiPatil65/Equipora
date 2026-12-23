@@ -55,9 +55,15 @@ type ViewMode = "overall" | "branches";
 
 export default function AdminDashboardPage() {
   const sessionToken = getStoredSessionToken() ?? "";
+  const sessionData = useQuery(
+    convexApi.auth.getCurrentSession,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const isSuperAdmin = sessionData?.user?.role === "super_admin";
+
   const overview = useQuery(
     convexApi.dashboard.getSuperAdminOverview,
-    sessionToken ? { sessionToken } : "skip"
+    sessionToken && isSuperAdmin ? { sessionToken } : "skip"
   );
   const productsRaw = useQuery(
     convexApi.products.listAllProducts,
@@ -69,7 +75,7 @@ export default function AdminDashboardPage() {
   );
   const enquiriesRaw = useQuery(
     convexApi.enquiries.listEscalatedEnquiries,
-    sessionToken ? { sessionToken } : "skip"
+    sessionToken && isSuperAdmin ? { sessionToken } : "skip"
   );
 
   const products = useMemo(

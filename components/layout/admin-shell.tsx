@@ -91,6 +91,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       router.replace("/admin/login");
       return;
     }
+    if (sessionData === null) {
+      setStoredSessionToken(null);
+      router.replace("/admin/login");
+      return;
+    }
     if (sessionData?.user && sessionData.user.role !== "super_admin") {
       router.replace(
         sessionData.user.regionId

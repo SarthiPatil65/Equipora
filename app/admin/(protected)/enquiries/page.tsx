@@ -34,9 +34,15 @@ import type { EnquiryStatus } from "@/lib/types";
 
 export default function AdminEnquiriesPage() {
   const sessionToken = getStoredSessionToken() ?? "";
+  const sessionData = useQuery(
+    convexApi.auth.getCurrentSession,
+    sessionToken ? { sessionToken } : "skip"
+  );
+  const isSuperAdmin = sessionData?.user?.role === "super_admin";
+
   const escalatedRows = useQuery(
     convexApi.enquiries.listEscalatedEnquiries,
-    sessionToken ? { sessionToken } : "skip"
+    sessionToken && isSuperAdmin ? { sessionToken } : "skip"
   );
   const updateStatusMutation = useMutation(convexApi.enquiries.updateEnquiryStatus);
 

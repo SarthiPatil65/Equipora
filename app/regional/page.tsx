@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
   AlertTriangle,
@@ -101,6 +101,11 @@ function RegionalDashboardInner() {
       : session?.user.regionId;
 
   useEffect(() => {
+    if (session === null) {
+      setStoredSessionToken(null);
+      router.replace("/admin/login");
+      return;
+    }
     if (
       session?.user.role === "regional_manager" &&
       session.user.regionId &&
@@ -468,24 +473,40 @@ function RegionalDashboardInner() {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-border bg-card">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <BrandLogo href="/regional" subtitle="REGIONAL CONSOLE" />
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+          <div className="min-w-0 shrink">
+            <BrandLogo href="/regional" subtitle="REGIONAL CONSOLE" />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {session?.user.role === "super_admin" && (
               <Link href="/admin">
-                <Button variant="ghost" size="sm" className="text-xs">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-xs sm:px-3"
+                  aria-label="Admin Overview"
+                >
                   <ArrowLeft className="size-3.5" />
-                  Admin Overview
+                  <span className="hidden sm:inline">Admin Overview</span>
                 </Button>
               </Link>
             )}
-            <Badge variant="secondary" className="font-mono text-primary">
-              <ShieldCheck className="size-3.5" />
-              {branchName}
+            <Badge
+              variant="secondary"
+              className="max-w-[110px] gap-1 truncate font-mono text-[11px] text-primary sm:max-w-none sm:text-xs"
+            >
+              <ShieldCheck className="size-3.5 shrink-0" />
+              <span className="truncate">{branchName}</span>
             </Badge>
-            <Button variant="outline" size="sm" onClick={handleLogout}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="px-2 sm:px-3"
+              onClick={handleLogout}
+              aria-label="Logout"
+            >
               <LogOut className="size-3.5" />
-              Logout
+              <span className="hidden sm:inline">Logout</span>
             </Button>
           </div>
         </div>

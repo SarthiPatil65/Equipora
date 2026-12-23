@@ -274,7 +274,7 @@ export const convexApi = {
           regionCode?: string;
         };
         sessionExpiresAt: number;
-      }
+      } | null
     >("auth:getCurrentSession"),
   },
   regions: {

@@ -304,7 +304,13 @@ export const logout = mutation({
 export const getCurrentSession = query({
   args: { sessionToken: v.string() },
   handler: async (ctx, args) => {
-    const { user, session } = await requireSession(ctx, args.sessionToken);
+    let resolved;
+    try {
+      resolved = await requireSession(ctx, args.sessionToken);
+    } catch {
+      return null;
+    }
+    const { user, session } = resolved;
     const region = user.regionId
       ? await ctx.db.get("regions", user.regionId)
       : null;
